@@ -28,10 +28,11 @@ internal sealed class SettingsForm : Form
     private static readonly Color StatusGreen = Color.FromArgb(0x30, 0xD1, 0x58);
     private static readonly Color StatusRed = Color.FromArgb(0xFF, 0x45, 0x3A);
 
-    private readonly InputListener listener;
+    private readonly Action<int> onPortApply;
     private readonly RoundedPanel statusPill = new() { CornerRadius = 12 };
     private readonly PictureBox statusDot = new();
     private readonly Label statusLabel = new();
+    private readonly Label uacLabel = new();
     private readonly TextBox portBox = new();
     private readonly Button portActionButton = new();
     private readonly Button quitButton = new();
@@ -39,9 +40,9 @@ internal sealed class SettingsForm : Form
     private bool portDirty;
     private bool syncingPortText;
 
-    public SettingsForm(InputListener listener)
+    public SettingsForm(Action<int> onPortApply)
     {
-        this.listener = listener;
+        this.onPortApply = onPortApply;
 
         // Clone so WinForms disposing Form.Icon (e.g. ShowInTaskbar toggles)
         // never tears down the shared tray brand icon.
@@ -188,9 +189,16 @@ internal sealed class SettingsForm : Form
             AutoSize = true,
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = TextMuted,
-            Margin = new Padding(0, 0, 0, 14),
+            Margin = new Padding(0, 0, 0, 6),
             MaximumSize = new Size(ContentWidth, 0)
         };
+
+        uacLabel.Text = "UAC / Admin: Standard mode";
+        uacLabel.AutoSize = true;
+        uacLabel.Font = new Font("Segoe UI", 8.5f);
+        uacLabel.ForeColor = TextMuted;
+        uacLabel.Margin = new Padding(0, 0, 0, 14);
+        uacLabel.MaximumSize = new Size(ContentWidth, 0);
 
         StyleQuietButton(quitButton, "Quit");
         quitButton.Margin = new Padding(0);
@@ -227,6 +235,7 @@ internal sealed class SettingsForm : Form
         mainStack.Controls.Add(divider);
         mainStack.Controls.Add(portCard);
         mainStack.Controls.Add(hintLabel);
+        mainStack.Controls.Add(uacLabel);
         mainStack.Controls.Add(quitRow);
 
         Controls.Add(mainStack);
@@ -246,6 +255,7 @@ internal sealed class SettingsForm : Form
         AttachClearFocus(cardStack);
         AttachClearFocus(portRow);
         AttachClearFocus(hintLabel);
+        AttachClearFocus(uacLabel);
         AttachClearFocus(quitRow);
 
         SetPortEditing(false);
@@ -302,7 +312,7 @@ internal sealed class SettingsForm : Form
         {
             portDirty = false;
             Settings.SavePort(port);
-            listener.Start(port);
+            onPortApply(port);
             SetPortEditing(false);
             ClearPortFocus();
         }
@@ -399,6 +409,14 @@ internal sealed class SettingsForm : Form
 
         statusPill.BackColor = BlendTint(color);
         statusPill.Invalidate();
+    }
+
+    public void UpdateUacStatus(bool serviceActive)
+    {
+        uacLabel.Text = serviceActive
+            ? "UAC & Admin: Enabled (SYSTEM service)"
+            : "UAC & Admin: Disabled (install service from tray menu)";
+        uacLabel.ForeColor = serviceActive ? StatusGreen : TextMuted;
     }
 
     private static Control Centered(Control child)

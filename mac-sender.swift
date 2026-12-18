@@ -220,7 +220,9 @@ private final class StatusBarController {
     private let menu = NSMenu()
     private let stateItem = NSMenuItem(title: "Remote: Off", action: nil, keyEquivalent: "")
     private let connectionItem = NSMenuItem(title: "Connection: Disconnected", action: nil, keyEquivalent: "")
+    private let toggleItem = NSMenuItem(title: "Start Forwarding", action: nil, keyEquivalent: "")
     private let showWindowItem = NSMenuItem(title: "Show Window", action: nil, keyEquivalent: "")
+    private let toggleTarget = ActionTarget()
     private let showWindowTarget = ActionTarget()
     private let quitTarget = ActionTarget()
     private let clickTarget = ClickTarget()
@@ -248,12 +250,20 @@ private final class StatusBarController {
         menu.addItem(stateItem)
         menu.addItem(connectionItem)
         menu.addItem(.separator())
+        toggleItem.target = toggleTarget
+        toggleItem.action = #selector(ActionTarget.invoke)
+        menu.addItem(toggleItem)
         showWindowItem.target = showWindowTarget
         showWindowItem.action = #selector(ActionTarget.invoke)
         menu.addItem(showWindowItem)
+        menu.addItem(.separator())
         let quitItem = NSMenuItem(title: "Quit", action: #selector(ActionTarget.invoke), keyEquivalent: "q")
         quitItem.target = quitTarget
         menu.addItem(quitItem)
+    }
+
+    func setToggleAction(_ action: @escaping () -> Void) {
+        toggleTarget.action = action
     }
 
     func setShowWindowAction(_ action: @escaping () -> Void) {
@@ -267,6 +277,7 @@ private final class StatusBarController {
     func update(remoteActive: Bool, connectionState: ConnectionState) {
         DispatchQueue.main.async {
             self.stateItem.title = remoteActive ? "Remote: On" : "Remote: Off"
+            self.toggleItem.title = remoteActive ? "Stop Forwarding" : "Start Forwarding"
 
             switch connectionState {
             case .disconnected:
@@ -411,12 +422,19 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
     private let hotkeyLockButton = NSButton()
     private let quitButton = NSButton(title: "Quit", target: nil, action: nil)
     private let invertCommandControlButton = NSButton(checkboxWithTitle: "Invert ⌘ and ⌃", target: nil, action: nil)
+    private let invertScrollButton = NSButton(checkboxWithTitle: "Invert scroll direction", target: nil, action: nil)
+    private let useMacLayoutTextButton = NSButton(checkboxWithTitle: "Use Mac layout for typing (Unicode)", target: nil, action: nil)
+    private let mouseSpeedSlider = NSSlider(value: 1.0, minValue: 0.4, maxValue: 2.5, target: nil, action: nil)
+    private let mouseSpeedValueLabel = NSTextField(labelWithString: "1.0×")
     private let toggleTarget = ActionTarget()
     private let hotkeyTarget = ActionTarget()
     private let quitTarget = ActionTarget()
     private let endpointLockTarget = ActionTarget()
     private let hotkeyLockTarget = ActionTarget()
     private let invertCommandControlTarget = ActionTarget()
+    private let invertScrollTarget = ActionTarget()
+    private let useMacLayoutTextTarget = ActionTarget()
+    private let mouseSpeedTarget = ActionTarget()
     private var historyEntries: [HistoryEntry] = []
     private var isRecordingHotkey = false
     private var hotkeyMonitor: Any?
@@ -429,10 +447,13 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
     var onHotKeyChanged: ((HotKeyBinding) -> Void)?
     var onHotKeyRecordingChanged: ((Bool) -> Void)?
     var onInvertCommandControlChanged: ((Bool) -> Void)?
+    var onInvertScrollChanged: ((Bool) -> Void)?
+    var onUseMacLayoutTextChanged: ((Bool) -> Void)?
+    var onMouseSpeedChanged: ((Double) -> Void)?
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 530),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -658,9 +679,63 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
         invertTip.font = .systemFont(ofSize: 10)
         invertTip.textColor = .tertiaryLabelColor
 
+        invertScrollButton.target = invertScrollTarget
+        invertScrollButton.action = #selector(ActionTarget.invoke)
+        invertScrollTarget.action = { [weak self] in
+            guard let self else { return }
+            let enabled = self.invertScrollButton.state == .on
+            UserDefaults.standard.set(enabled, forKey: "SkeletonKey.invertScroll")
+            self.onInvertScrollChanged?(enabled)
+        }
+        invertScrollButton.font = .systemFont(ofSize: 12)
+        invertScrollButton.state = UserDefaults.standard.bool(forKey: "SkeletonKey.invertScroll") ? .on : .off
+
+        useMacLayoutTextButton.target = useMacLayoutTextTarget
+        useMacLayoutTextButton.action = #selector(ActionTarget.invoke)
+        useMacLayoutTextTarget.action = { [weak self] in
+            guard let self else { return }
+            let enabled = self.useMacLayoutTextButton.state == .on
+            UserDefaults.standard.set(enabled, forKey: "SkeletonKey.useMacLayoutText")
+            self.onUseMacLayoutTextChanged?(enabled)
+        }
+        useMacLayoutTextButton.font = .systemFont(ofSize: 12)
+        useMacLayoutTextButton.state = UserDefaults.standard.bool(forKey: "SkeletonKey.useMacLayoutText") ? .on : .off
+
+        let layoutTip = NSTextField(labelWithString: "Off = real hardware keypresses (games & shortcuts)")
+        layoutTip.font = .systemFont(ofSize: 10)
+        layoutTip.textColor = .tertiaryLabelColor
+
+        let savedSpeed = UserDefaults.standard.object(forKey: "SkeletonKey.mouseSpeed") != nil
+            ? UserDefaults.standard.double(forKey: "SkeletonKey.mouseSpeed")
+            : 1.0
+        let clampedSpeed = min(2.5, max(0.4, savedSpeed))
+        mouseSpeedSlider.doubleValue = clampedSpeed
+        mouseSpeedSlider.isContinuous = true
+        mouseSpeedSlider.target = mouseSpeedTarget
+        mouseSpeedSlider.action = #selector(ActionTarget.invoke)
+        mouseSpeedTarget.action = { [weak self] in
+            guard let self else { return }
+            let speed = (self.mouseSpeedSlider.doubleValue * 10).rounded() / 10.0
+            self.mouseSpeedValueLabel.stringValue = String(format: "%.1f×", speed)
+            UserDefaults.standard.set(speed, forKey: "SkeletonKey.mouseSpeed")
+            self.onMouseSpeedChanged?(speed)
+        }
+        mouseSpeedValueLabel.stringValue = String(format: "%.1f×", clampedSpeed)
+        mouseSpeedValueLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        mouseSpeedValueLabel.textColor = .secondaryLabelColor
+        let mouseSpeedLabel = makeFieldLabel("Mouse speed")
+        let mouseSpeedRow = NSStackView(views: [mouseSpeedLabel, mouseSpeedSlider, mouseSpeedValueLabel])
+        mouseSpeedRow.orientation = .horizontal
+        mouseSpeedRow.alignment = .centerY
+        mouseSpeedRow.spacing = 8
+        mouseSpeedRow.translatesAutoresizingMaskIntoConstraints = false
+
         let cardStack = NSStackView(views: [
             endpointLabel, endpointRow, hotkeyLabel, hotkeyRow, hotkeyTip,
-            invertCommandControlButton, invertTip
+            invertCommandControlButton, invertTip,
+            invertScrollButton,
+            useMacLayoutTextButton, layoutTip,
+            mouseSpeedRow
         ])
         cardStack.orientation = .vertical
         cardStack.spacing = 10
@@ -669,6 +744,10 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
         cardStack.setCustomSpacing(4, after: hotkeyRow)
         cardStack.setCustomSpacing(14, after: hotkeyTip)
         cardStack.setCustomSpacing(4, after: invertCommandControlButton)
+        cardStack.setCustomSpacing(10, after: invertTip)
+        cardStack.setCustomSpacing(10, after: invertScrollButton)
+        cardStack.setCustomSpacing(4, after: useMacLayoutTextButton)
+        cardStack.setCustomSpacing(12, after: layoutTip)
 
         settingsCard.addSubview(cardStack)
         NSLayoutConstraint.activate([
@@ -679,7 +758,9 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
             endpointRow.leadingAnchor.constraint(equalTo: cardStack.leadingAnchor),
             endpointRow.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor),
             hotkeyRow.leadingAnchor.constraint(equalTo: cardStack.leadingAnchor),
-            hotkeyRow.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor)
+            hotkeyRow.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor),
+            mouseSpeedRow.leadingAnchor.constraint(equalTo: cardStack.leadingAnchor),
+            mouseSpeedRow.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor)
         ])
 
         toggleButton.target = toggleTarget
@@ -916,6 +997,7 @@ private final class ConnectionManager {
     private var connection: NWConnection?
     private var ready = false
     private var reconnectWorkItem: DispatchWorkItem?
+    private var heartbeatTimer: DispatchSourceTimer?
     private var receiveBuffer = Data()
     var shouldReconnect: (() -> Bool)?
     var onStateChange: ((ConnectionState) -> Void)?
@@ -977,6 +1059,7 @@ private final class ConnectionManager {
 
     func disconnect() {
         queue.async {
+            self.stopHeartbeat()
             self.reconnectWorkItem?.cancel()
             self.reconnectWorkItem = nil
             self.connection?.cancel()
@@ -991,6 +1074,7 @@ private final class ConnectionManager {
         queue.async {
             self.host = host
             self.port = port
+            self.stopHeartbeat()
             self.reconnectWorkItem?.cancel()
             self.reconnectWorkItem = nil
             self.connection?.cancel()
@@ -1001,6 +1085,28 @@ private final class ConnectionManager {
         }
     }
 
+    private func startHeartbeat() {
+        stopHeartbeat()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 15.0, repeating: 15.0)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.ready, let connection = self.connection else { return }
+            let payload = Data("heartbeat\n".utf8)
+            connection.send(content: payload, completion: .contentProcessed { error in
+                if let error {
+                    appLog("Heartbeat send error: \(error)")
+                }
+            })
+        }
+        timer.resume()
+        heartbeatTimer = timer
+    }
+
+    private func stopHeartbeat() {
+        heartbeatTimer?.cancel()
+        heartbeatTimer = nil
+    }
+
     private func handle(_ state: NWConnection.State) {
         switch state {
         case .setup, .preparing:
@@ -1009,22 +1115,26 @@ private final class ConnectionManager {
             ready = true
             reconnectWorkItem?.cancel()
             reconnectWorkItem = nil
+            startHeartbeat()
             publish(.connected)
             if let connection {
                 startReceive(on: connection)
             }
         case .waiting(let error):
             ready = false
+            stopHeartbeat()
             publish(.connecting)
             scheduleReconnectIfNeeded(reason: error.localizedDescription)
         case .failed(let error):
             ready = false
+            stopHeartbeat()
             connection = nil
             receiveBuffer.removeAll(keepingCapacity: true)
             publish(.disconnected)
             scheduleReconnectIfNeeded(reason: error.localizedDescription)
         case .cancelled:
             ready = false
+            stopHeartbeat()
             connection = nil
             receiveBuffer.removeAll(keepingCapacity: true)
             publish(.disconnected)
@@ -1216,18 +1326,36 @@ private final class MouseEventRouter {
     /// can't drift even if CGAssociate is ignored (common when the control
     /// window is closed and we're only a menu-bar agent).
     private var cursorPin: CGPoint?
+    private var mouseSpeed: Double = 1.0
+    private var invertScroll: Bool = false
+    private var remainderX: Double = 0
+    private var remainderY: Double = 0
 
     init(state: SharedState, connection: ConnectionManager) {
         self.state = state
         self.connection = connection
     }
 
+    func setMouseSpeed(_ speed: Double) {
+        mouseSpeed = min(2.5, max(0.4, speed))
+        remainderX = 0
+        remainderY = 0
+    }
+
+    func setInvertScroll(_ invert: Bool) {
+        invertScroll = invert
+    }
+
     func pinCursorToCurrentPosition() {
         cursorPin = CGEvent(source: nil)?.location
+        remainderX = 0
+        remainderY = 0
     }
 
     func clearCursorPin() {
         cursorPin = nil
+        remainderX = 0
+        remainderY = 0
     }
 
     /// Forwards the event to the remote host once actually connected, and
@@ -1241,9 +1369,17 @@ private final class MouseEventRouter {
 
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            let dx = event.getIntegerValueField(.mouseEventDeltaX)
-            let dy = event.getIntegerValueField(.mouseEventDeltaY)
-            connection.send("move \(dx) \(dy)")
+            let rawDx = Double(event.getIntegerValueField(.mouseEventDeltaX))
+            let rawDy = Double(event.getIntegerValueField(.mouseEventDeltaY))
+            let scaledX = rawDx * mouseSpeed + remainderX
+            let scaledY = rawDy * mouseSpeed + remainderY
+            let dx = Int64(scaledX.rounded(.towardZero))
+            let dy = Int64(scaledY.rounded(.towardZero))
+            remainderX = scaledX - Double(dx)
+            remainderY = scaledY - Double(dy)
+            if dx != 0 || dy != 0 {
+                connection.send("move \(dx) \(dy)")
+            }
             if let pin = cursorPin {
                 CGWarpMouseCursorPosition(pin)
             }
@@ -1252,8 +1388,9 @@ private final class MouseEventRouter {
             let direction = (type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown) ? "down" : "up"
             connection.send("button \(buttonNumber) \(direction)")
         case .scrollWheel:
-            let horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
-            let vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let sign: Int64 = invertScroll ? -1 : 1
+            let horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2) * sign
+            let vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1) * sign
             if horizontal != 0 || vertical != 0 {
                 connection.send("scroll \(horizontal) \(vertical)")
             }
@@ -1284,12 +1421,26 @@ private final class KeyboardEventRouter {
     /// When true, ⌘ maps to Ctrl and ⌃ maps to Win — Mac-natural copy/paste
     /// on Windows. Default off (⌘ = Win, ⌃ = Ctrl).
     private var invertCommandControl = false
+    /// When false (default), every physical key sends its PS/2 Set-1 hardware
+    /// scancode (real keypresses: games, key-hold, Alt+letter, UAC, Windows
+    /// layout). When true, plain non-shortcut text keys use UCKeyTranslate ->
+    /// Unicode text (legacy Mac-layout mode).
+    private var useMacLayoutText = false
+
+    private struct Scancode {
+        let code: UInt16
+        let extended: Bool
+
+        var wireToken: String {
+            String(format: "%02X %@", code, extended ? "1" : "0")
+        }
+    }
 
     // Modifier-down events that belong to the toggle hotkey chord are held
     // briefly so a completed toggle can drop them without leaking to Windows.
     // Everything else is sent immediately — required for Mac keyboard + PC
     // mouse (local clicks never flush through the Mac event tap).
-    private var armedModifiers: [CGKeyCode: UInt16] = [:]
+    private var armedModifiers: [CGKeyCode: Scancode] = [:]
     private var armedFlushWorkItem: DispatchWorkItem?
 
     // Modifiers we've actually confirmed sending "down" for. A modifier can
@@ -1320,6 +1471,16 @@ private final class KeyboardEventRouter {
         invertCommandControl = invert
     }
 
+    func setUseMacLayoutText(_ enabled: Bool) {
+        if useMacLayoutText == enabled {
+            return
+        }
+        releaseAllHeldModifiers()
+        pendingText.removeAll()
+        deadKeyState = 0
+        useMacLayoutText = enabled
+    }
+
     /// Called when capture turns on. Seeds any modifiers already held so
     /// Shift/Ctrl are live on Windows before a PC-side mouse click.
     func syncHeldModifiersAtCaptureStart() {
@@ -1333,9 +1494,9 @@ private final class KeyboardEventRouter {
     func releaseAllHeldModifiers() {
         cancelArmedFlush()
         for keyCode in sentModifierKeyCodes {
-            guard let vk = virtualKey(forModifier: keyCode) else { continue }
-            appLog("keyboard: vk \(vk) up (released on capture end)")
-            connection.send("vk \(vk) up")
+            guard let sc = scancode(forModifier: keyCode) else { continue }
+            appLog("keyboard: sc \(sc.wireToken) up (released on capture end)")
+            connection.send("sc \(sc.wireToken) up")
         }
         sentModifierKeyCodes.removeAll()
         armedModifiers.removeAll()
@@ -1359,7 +1520,7 @@ private final class KeyboardEventRouter {
 
             if type == .keyDown, toggleHotKey.matches(keyCode: keyCode, flags: event.flags) {
                 if !armedModifiers.isEmpty {
-                    appLog("keyboard: dropped toggle-hotkey modifiers \(armedModifiers.values.map { String($0) })")
+                    appLog("keyboard: dropped toggle-hotkey modifiers \(armedModifiers.values.map { $0.wireToken })")
                 }
                 cancelArmedFlush()
                 armedModifiers.removeAll()
@@ -1400,55 +1561,93 @@ private final class KeyboardEventRouter {
         return true
     }
 
+    /// Handles NX_SYSDEFINED (media keys: volume, mute, play/pause, next/prev)
+    /// while capturing so Mac media keys control the PC instead of the Mac.
+    fileprivate func handleSystemDefined(event: CGEvent) -> Bool {
+        guard state.isCapturing() else {
+            return false
+        }
+        guard let nsEvent = NSEvent(cgEvent: event),
+              nsEvent.type == .systemDefined,
+              nsEvent.subtype.rawValue == 8 else {
+            return false
+        }
+        let data1 = nsEvent.data1
+        let keyCode = Int((data1 & 0xFFFF0000) >> 16)
+        let keyFlags = data1 & 0x0000FFFF
+        let keyState = (keyFlags & 0xFF00) >> 8
+        let isDown = (keyState == 0x0A)
+        let isUp = (keyState == 0x0B)
+        guard isDown || isUp else { return false }
+
+        // Standard macOS IOKit/hidsystem/ev_keymap.h NX_KEYTYPE_* values
+        // (inlined so build-mac-app.sh doesn't need -framework IOKit).
+        let windowsVk: UInt16?
+        switch keyCode {
+        case 0:       windowsVk = 0xAF // NX_KEYTYPE_SOUND_UP -> VK_VOLUME_UP
+        case 1:       windowsVk = 0xAE // NX_KEYTYPE_SOUND_DOWN -> VK_VOLUME_DOWN
+        case 7:       windowsVk = 0xAD // NX_KEYTYPE_MUTE -> VK_VOLUME_MUTE
+        case 16:      windowsVk = 0xB3 // NX_KEYTYPE_PLAY -> VK_MEDIA_PLAY_PAUSE
+        case 17, 19:  windowsVk = 0xB0 // NX_KEYTYPE_NEXT / FAST -> VK_MEDIA_NEXT_TRACK
+        case 18, 20:  windowsVk = 0xB1 // NX_KEYTYPE_PREVIOUS / REWIND -> VK_MEDIA_PREV_TRACK
+        default:
+            windowsVk = nil
+        }
+
+        guard let vk = windowsVk else {
+            return false
+        }
+        connection.send("vk \(vk) \(isDown ? "down" : "up")")
+        return true
+    }
+
     private func handleKey(event: CGEvent, isDown: Bool) {
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
-        // Option alone isn't a Windows shortcut modifier (Spanish/European
-        // layouts use Option for punctuation). Control+Option without Command
-        // is AltGr, not a Ctrl chord — don't send that Control (and under
-        // Invert ⌘/⌃ it would become Win).
+
+        // Default mode: send real PS/2 Set-1 hardware scancodes for every
+        // mapped physical key (games, key-hold, Alt+letter, UAC, Windows layout).
+        if useMacLayoutText == false, let sc = Self.scancodeMap[keyCode] {
+            flushArmedModifiers()
+            connection.send("sc \(sc.wireToken) \(isDown ? "down" : "up")")
+            return
+        }
+
+        // Optional Mac-layout Unicode text mode: control keys & shortcuts still
+        // go as real scancodes, while plain text keys use UCKeyTranslate.
         let isAltGr = Self.isAltGr(flags)
         let isShortcutContext =
             flags.contains(.maskCommand)
             || (flags.contains(.maskControl) && isAltGr == false)
 
-        if let vk = Self.controlKeyVirtualCodes[keyCode] {
+        if Self.controlKeyVirtualCodes[keyCode] != nil, let sc = Self.scancodeMap[keyCode] {
             flushArmedModifiers()
-            appLog("keyboard: vk \(vk) \(isDown ? "down" : "up")")
-            connection.send("vk \(vk) \(isDown ? "down" : "up")")
+            connection.send("sc \(sc.wireToken) \(isDown ? "down" : "up")")
             return
         }
 
-        if isShortcutContext, let vk = Self.shortcutVirtualCodes[keyCode] {
+        if isShortcutContext, Self.shortcutVirtualCodes[keyCode] != nil, let sc = Self.scancodeMap[keyCode] {
             flushArmedModifiers()
-            appLog("keyboard: vk \(vk) \(isDown ? "down" : "up") (shortcut)")
-            connection.send("vk \(vk) \(isDown ? "down" : "up")")
+            connection.send("sc \(sc.wireToken) \(isDown ? "down" : "up")")
             return
         }
 
         if isDown {
             guard let text = unicodeString(for: keyCode, flags: flags), !text.isEmpty else {
-                // A dead key (e.g. the accent key alone) resolves to nothing
-                // until the following key completes it, nothing to send yet.
                 appLog("keyboard: keyCode \(keyCode) produced no text (dead key or unmapped)")
                 return
             }
-            // Shift / Option / AltGr are already baked into this character.
-            // Drop armed copies, and retract any Control we already forwarded
-            // for AltGr (under invert that Control is Win and breaks typing).
             armedModifiers.removeAll()
             if isAltGr {
                 retractForwardedControl(reason: "altgr text")
             }
             let hex = Self.hexEncode(text)
             pendingText[keyCode] = hex
-            appLog("keyboard: text \(hex) down")
             connection.send("text \(hex) down")
         } else {
             guard let hex = pendingText.removeValue(forKey: keyCode) else {
                 return
             }
-            appLog("keyboard: text \(hex) up")
             connection.send("text \(hex) up")
         }
     }
@@ -1464,9 +1663,8 @@ private final class KeyboardEventRouter {
         guard !armedModifiers.isEmpty else {
             return
         }
-        for (keyCode, vk) in armedModifiers {
-            appLog("keyboard: vk \(vk) down (flushed modifier)")
-            connection.send("vk \(vk) down")
+        for (keyCode, sc) in armedModifiers {
+            connection.send("sc \(sc.wireToken) down")
             sentModifierKeyCodes.insert(keyCode)
         }
         armedModifiers.removeAll()
@@ -1474,7 +1672,7 @@ private final class KeyboardEventRouter {
 
     private func handleFlagsChanged(event: CGEvent) {
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
-        guard let vk = virtualKey(forModifier: keyCode) else {
+        guard let sc = scancode(forModifier: keyCode) else {
             return
         }
 
@@ -1486,41 +1684,30 @@ private final class KeyboardEventRouter {
             Int(keyCode) == kVK_Option || Int(keyCode) == kVK_RightOption
 
         if isDown {
-            // AltGr is Control+Option. Never forward that Control — with
-            // Invert ⌘/⌃ it becomes the Windows key and kills AltGr typing.
-            if isControlKey, flags.contains(.maskAlternate) || optionModifierIsActive() {
-                appLog("keyboard: suppressed AltGr synthetic control down")
-                return
-            }
-            if isOptionKey {
-                retractForwardedControl(reason: "option down")
+            if useMacLayoutText {
+                // AltGr is Control+Option in Mac-layout text mode.
+                if isControlKey, flags.contains(.maskAlternate) || optionModifierIsActive() {
+                    appLog("keyboard: suppressed AltGr synthetic control down")
+                    return
+                }
+                if isOptionKey {
+                    retractForwardedControl(reason: "option down")
+                }
             }
 
             if modifierBelongsToToggleHotKey(keyCode) {
-                // Hold briefly so a completed toggle can drop these without
-                // leaking; timer covers "held for PC mouse" if no key follows.
-                armedModifiers[keyCode] = vk
+                armedModifiers[keyCode] = sc
                 scheduleArmedModifierFlush()
             } else {
-                // Immediate: Mac keyboard + PC wireless mouse never produces
-                // a Mac mouse event to flush armed modifiers.
-                appLog("keyboard: vk \(vk) down (immediate modifier)")
-                connection.send("vk \(vk) down")
+                connection.send("sc \(sc.wireToken) down")
                 sentModifierKeyCodes.insert(keyCode)
             }
             return
         }
 
         if armedModifiers.removeValue(forKey: keyCode) != nil {
-            // Released while still only armed (never flushed by a following
-            // key). If it were part of the toggle hotkey or a real shortcut,
-            // that following key would already have cleared or flushed it ,
-            // so reaching here means it was genuinely tapped alone (e.g. a
-            // solo Windows-key tap to open the Start Menu). Send the full
-            // down+up now rather than dropping it.
-            appLog("keyboard: vk \(vk) down+up (standalone tap)")
-            connection.send("vk \(vk) down")
-            connection.send("vk \(vk) up")
+            connection.send("sc \(sc.wireToken) down")
+            connection.send("sc \(sc.wireToken) up")
             if armedModifiers.isEmpty {
                 cancelArmedFlush()
             } else {
@@ -1530,17 +1717,11 @@ private final class KeyboardEventRouter {
         }
 
         guard sentModifierKeyCodes.remove(keyCode) != nil else {
-            // We never confirmed sending its "down" (e.g. it was already
-            // held before capture turned on), forwarding this "up" alone
-            // would tell Windows a key was released that, as far as it
-            // knows, was never pressed. For the Windows key specifically
-            // that's enough to pop the Start Menu, so skip it.
-            appLog("keyboard: suppressed unmatched vk \(vk) up")
+            appLog("keyboard: suppressed unmatched sc \(sc.wireToken) up")
             return
         }
 
-        appLog("keyboard: vk \(vk) up")
-        connection.send("vk \(vk) up")
+        connection.send("sc \(sc.wireToken) up")
     }
 
     private func modifierBelongsToToggleHotKey(_ keyCode: CGKeyCode) -> Bool {
@@ -1584,18 +1765,17 @@ private final class KeyboardEventRouter {
                 || sentModifierKeyCodes.contains(rightCode)
                 || armedModifiers.keys.contains(leftCode)
                 || armedModifiers.keys.contains(rightCode)
-            guard already == false, let vk = virtualKey(forModifier: leftCode) else { return }
+            guard already == false, let sc = scancode(forModifier: leftCode) else { return }
             if preferImmediate || modifierBelongsToToggleHotKey(leftCode) == false {
-                connection.send("vk \(vk) down")
+                connection.send("sc \(sc.wireToken) down")
                 sentModifierKeyCodes.insert(leftCode)
             } else {
-                armedModifiers[leftCode] = vk
+                armedModifiers[leftCode] = sc
             }
         }
 
         consider(.maskShift, left: kVK_Shift, right: kVK_RightShift)
-        // Skip Control when Option is down — that's AltGr, not Ctrl.
-        if Self.isAltGr(flags) == false {
+        if !useMacLayoutText || Self.isAltGr(flags) == false {
             consider(.maskControl, left: kVK_Control, right: kVK_RightControl)
         }
         consider(.maskAlternate, left: kVK_Option, right: kVK_RightOption)
@@ -1622,16 +1802,16 @@ private final class KeyboardEventRouter {
     private func retractForwardedControl(reason: String) {
         let controlCodes: [CGKeyCode] = [CGKeyCode(kVK_Control), CGKeyCode(kVK_RightControl)]
         for keyCode in controlCodes {
-            if let vk = armedModifiers.removeValue(forKey: keyCode) {
-                appLog("keyboard: dropped armed control \(vk) (\(reason))")
+            if let sc = armedModifiers.removeValue(forKey: keyCode) {
+                appLog("keyboard: dropped armed control \(sc.wireToken) (\(reason))")
                 continue
             }
             guard sentModifierKeyCodes.remove(keyCode) != nil,
-                  let vk = virtualKey(forModifier: keyCode) else {
+                  let sc = scancode(forModifier: keyCode) else {
                 continue
             }
-            appLog("keyboard: vk \(vk) up (retract control, \(reason))")
-            connection.send("vk \(vk) up")
+            appLog("keyboard: sc \(sc.wireToken) up (retract control, \(reason))")
+            connection.send("sc \(sc.wireToken) up")
         }
     }
 
@@ -1736,33 +1916,135 @@ private final class KeyboardEventRouter {
         CGKeyCode(kVK_CapsLock): 0x14
     ]
 
-    // The modifier keys themselves, reported via flagsChanged rather than
-    // keyDown/keyUp. Cmd→Win / Ctrl→Ctrl by default; see invertCommandControl.
-    // Right Option is Windows AltGr (VK_RMENU), not left Alt.
-    private static let modifierVirtualCodes: [CGKeyCode: UInt16] = [
-        CGKeyCode(kVK_Shift): 0x10,
-        CGKeyCode(kVK_RightShift): 0x10,
-        CGKeyCode(kVK_Control): 0x11,
-        CGKeyCode(kVK_RightControl): 0x11,
-        CGKeyCode(kVK_Option): 0x12,
-        CGKeyCode(kVK_RightOption): 0xA5,
-        CGKeyCode(kVK_Command): 0x5B,
-        CGKeyCode(kVK_RightCommand): 0x5B,
-        CGKeyCode(kVK_CapsLock): 0x14
+    // Full Mac CGKeyCode -> Windows PS/2 Set-1 hardware scancode map.
+    private static let scancodeMap: [CGKeyCode: Scancode] = [
+        // Letters
+        CGKeyCode(kVK_ANSI_A): Scancode(code: 0x1E, extended: false),
+        CGKeyCode(kVK_ANSI_B): Scancode(code: 0x30, extended: false),
+        CGKeyCode(kVK_ANSI_C): Scancode(code: 0x2E, extended: false),
+        CGKeyCode(kVK_ANSI_D): Scancode(code: 0x20, extended: false),
+        CGKeyCode(kVK_ANSI_E): Scancode(code: 0x12, extended: false),
+        CGKeyCode(kVK_ANSI_F): Scancode(code: 0x21, extended: false),
+        CGKeyCode(kVK_ANSI_G): Scancode(code: 0x22, extended: false),
+        CGKeyCode(kVK_ANSI_H): Scancode(code: 0x23, extended: false),
+        CGKeyCode(kVK_ANSI_I): Scancode(code: 0x17, extended: false),
+        CGKeyCode(kVK_ANSI_J): Scancode(code: 0x24, extended: false),
+        CGKeyCode(kVK_ANSI_K): Scancode(code: 0x25, extended: false),
+        CGKeyCode(kVK_ANSI_L): Scancode(code: 0x26, extended: false),
+        CGKeyCode(kVK_ANSI_M): Scancode(code: 0x32, extended: false),
+        CGKeyCode(kVK_ANSI_N): Scancode(code: 0x31, extended: false),
+        CGKeyCode(kVK_ANSI_O): Scancode(code: 0x18, extended: false),
+        CGKeyCode(kVK_ANSI_P): Scancode(code: 0x19, extended: false),
+        CGKeyCode(kVK_ANSI_Q): Scancode(code: 0x10, extended: false),
+        CGKeyCode(kVK_ANSI_R): Scancode(code: 0x13, extended: false),
+        CGKeyCode(kVK_ANSI_S): Scancode(code: 0x1F, extended: false),
+        CGKeyCode(kVK_ANSI_T): Scancode(code: 0x14, extended: false),
+        CGKeyCode(kVK_ANSI_U): Scancode(code: 0x16, extended: false),
+        CGKeyCode(kVK_ANSI_V): Scancode(code: 0x2F, extended: false),
+        CGKeyCode(kVK_ANSI_W): Scancode(code: 0x11, extended: false),
+        CGKeyCode(kVK_ANSI_X): Scancode(code: 0x2D, extended: false),
+        CGKeyCode(kVK_ANSI_Y): Scancode(code: 0x15, extended: false),
+        CGKeyCode(kVK_ANSI_Z): Scancode(code: 0x2C, extended: false),
+        // Digits
+        CGKeyCode(kVK_ANSI_1): Scancode(code: 0x02, extended: false),
+        CGKeyCode(kVK_ANSI_2): Scancode(code: 0x03, extended: false),
+        CGKeyCode(kVK_ANSI_3): Scancode(code: 0x04, extended: false),
+        CGKeyCode(kVK_ANSI_4): Scancode(code: 0x05, extended: false),
+        CGKeyCode(kVK_ANSI_5): Scancode(code: 0x06, extended: false),
+        CGKeyCode(kVK_ANSI_6): Scancode(code: 0x07, extended: false),
+        CGKeyCode(kVK_ANSI_7): Scancode(code: 0x08, extended: false),
+        CGKeyCode(kVK_ANSI_8): Scancode(code: 0x09, extended: false),
+        CGKeyCode(kVK_ANSI_9): Scancode(code: 0x0A, extended: false),
+        CGKeyCode(kVK_ANSI_0): Scancode(code: 0x0B, extended: false),
+        // Punctuation & ISO
+        CGKeyCode(kVK_ANSI_Minus): Scancode(code: 0x0C, extended: false),
+        CGKeyCode(kVK_ANSI_Equal): Scancode(code: 0x0D, extended: false),
+        CGKeyCode(kVK_ANSI_LeftBracket): Scancode(code: 0x1A, extended: false),
+        CGKeyCode(kVK_ANSI_RightBracket): Scancode(code: 0x1B, extended: false),
+        CGKeyCode(kVK_ANSI_Semicolon): Scancode(code: 0x27, extended: false),
+        CGKeyCode(kVK_ANSI_Quote): Scancode(code: 0x28, extended: false),
+        CGKeyCode(kVK_ANSI_Grave): Scancode(code: 0x29, extended: false),
+        CGKeyCode(kVK_ANSI_Backslash): Scancode(code: 0x2B, extended: false),
+        CGKeyCode(kVK_ANSI_Comma): Scancode(code: 0x33, extended: false),
+        CGKeyCode(kVK_ANSI_Period): Scancode(code: 0x34, extended: false),
+        CGKeyCode(kVK_ANSI_Slash): Scancode(code: 0x35, extended: false),
+        CGKeyCode(kVK_ISO_Section): Scancode(code: 0x56, extended: false),
+        // Control & navigation
+        CGKeyCode(kVK_Escape): Scancode(code: 0x01, extended: false),
+        CGKeyCode(kVK_Delete): Scancode(code: 0x0E, extended: false),
+        CGKeyCode(kVK_Tab): Scancode(code: 0x0F, extended: false),
+        CGKeyCode(kVK_Return): Scancode(code: 0x1C, extended: false),
+        CGKeyCode(kVK_Space): Scancode(code: 0x39, extended: false),
+        CGKeyCode(kVK_CapsLock): Scancode(code: 0x3A, extended: false),
+        CGKeyCode(kVK_Home): Scancode(code: 0x47, extended: true),
+        CGKeyCode(kVK_UpArrow): Scancode(code: 0x48, extended: true),
+        CGKeyCode(kVK_PageUp): Scancode(code: 0x49, extended: true),
+        CGKeyCode(kVK_LeftArrow): Scancode(code: 0x4B, extended: true),
+        CGKeyCode(kVK_RightArrow): Scancode(code: 0x4D, extended: true),
+        CGKeyCode(kVK_End): Scancode(code: 0x4F, extended: true),
+        CGKeyCode(kVK_DownArrow): Scancode(code: 0x50, extended: true),
+        CGKeyCode(kVK_PageDown): Scancode(code: 0x51, extended: true),
+        CGKeyCode(kVK_Help): Scancode(code: 0x52, extended: true),
+        CGKeyCode(kVK_ForwardDelete): Scancode(code: 0x53, extended: true),
+        // Function keys
+        CGKeyCode(kVK_F1): Scancode(code: 0x3B, extended: false),
+        CGKeyCode(kVK_F2): Scancode(code: 0x3C, extended: false),
+        CGKeyCode(kVK_F3): Scancode(code: 0x3D, extended: false),
+        CGKeyCode(kVK_F4): Scancode(code: 0x3E, extended: false),
+        CGKeyCode(kVK_F5): Scancode(code: 0x3F, extended: false),
+        CGKeyCode(kVK_F6): Scancode(code: 0x40, extended: false),
+        CGKeyCode(kVK_F7): Scancode(code: 0x41, extended: false),
+        CGKeyCode(kVK_F8): Scancode(code: 0x42, extended: false),
+        CGKeyCode(kVK_F9): Scancode(code: 0x43, extended: false),
+        CGKeyCode(kVK_F10): Scancode(code: 0x44, extended: false),
+        CGKeyCode(kVK_F11): Scancode(code: 0x57, extended: false),
+        CGKeyCode(kVK_F12): Scancode(code: 0x58, extended: false),
+        // Numpad
+        CGKeyCode(kVK_ANSI_KeypadMultiply): Scancode(code: 0x37, extended: false),
+        CGKeyCode(kVK_ANSI_KeypadClear): Scancode(code: 0x45, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad7): Scancode(code: 0x47, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad8): Scancode(code: 0x48, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad9): Scancode(code: 0x49, extended: false),
+        CGKeyCode(kVK_ANSI_KeypadMinus): Scancode(code: 0x4A, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad4): Scancode(code: 0x4B, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad5): Scancode(code: 0x4C, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad6): Scancode(code: 0x4D, extended: false),
+        CGKeyCode(kVK_ANSI_KeypadPlus): Scancode(code: 0x4E, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad1): Scancode(code: 0x4F, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad2): Scancode(code: 0x50, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad3): Scancode(code: 0x51, extended: false),
+        CGKeyCode(kVK_ANSI_Keypad0): Scancode(code: 0x52, extended: false),
+        CGKeyCode(kVK_ANSI_KeypadDecimal): Scancode(code: 0x53, extended: false),
+        CGKeyCode(kVK_ANSI_KeypadEnter): Scancode(code: 0x1C, extended: true),
+        CGKeyCode(kVK_ANSI_KeypadDivide): Scancode(code: 0x35, extended: true),
     ]
 
-    private func virtualKey(forModifier keyCode: CGKeyCode) -> UInt16? {
-        guard let vk = Self.modifierVirtualCodes[keyCode] else {
+    private static let modifierScancodes: [CGKeyCode: Scancode] = [
+        CGKeyCode(kVK_Shift): Scancode(code: 0x2A, extended: false),
+        CGKeyCode(kVK_RightShift): Scancode(code: 0x36, extended: false),
+        CGKeyCode(kVK_Control): Scancode(code: 0x1D, extended: false),
+        CGKeyCode(kVK_RightControl): Scancode(code: 0x1D, extended: true),
+        CGKeyCode(kVK_Option): Scancode(code: 0x38, extended: false),
+        CGKeyCode(kVK_RightOption): Scancode(code: 0x38, extended: true),
+        CGKeyCode(kVK_Command): Scancode(code: 0x5B, extended: true),
+        CGKeyCode(kVK_RightCommand): Scancode(code: 0x5C, extended: true),
+        CGKeyCode(kVK_CapsLock): Scancode(code: 0x3A, extended: false),
+    ]
+
+    private func scancode(forModifier keyCode: CGKeyCode) -> Scancode? {
+        guard let sc = Self.modifierScancodes[keyCode] else {
             return nil
         }
         guard invertCommandControl else {
-            return vk
+            return sc
         }
-        // Swap Cmd ↔ Ctrl only; Option / Shift / Caps stay put.
-        switch vk {
-        case 0x11: return 0x5B
-        case 0x5B: return 0x11
-        default: return vk
+        // Swap Cmd <-> Ctrl (preserving left/right distinction).
+        switch Int(keyCode) {
+        case kVK_Control:      return Scancode(code: 0x5B, extended: true)
+        case kVK_RightControl: return Scancode(code: 0x5C, extended: true)
+        case kVK_Command:      return Scancode(code: 0x1D, extended: false)
+        case kVK_RightCommand: return Scancode(code: 0x1D, extended: true)
+        default:               return sc
         }
     }
 
@@ -1829,7 +2111,8 @@ private final class InputTapController {
         let keyboardMask =
             CGEventMask(1 << CGEventType.keyDown.rawValue) |
             CGEventMask(1 << CGEventType.keyUp.rawValue) |
-            CGEventMask(1 << CGEventType.flagsChanged.rawValue)
+            CGEventMask(1 << CGEventType.flagsChanged.rawValue) |
+            CGEventMask(1 << 14) // NX_SYSDEFINED (media keys)
 
         let mask = mouseMask | keyboardMask
 
@@ -1880,6 +2163,9 @@ private final class InputTapController {
     }
 
     private func route(type: CGEventType, event: CGEvent) -> Bool {
+        if type.rawValue == 14 { // NX_SYSDEFINED (media keys)
+            return keyboardRouter.handleSystemDefined(event: event)
+        }
         switch type {
         case .keyDown, .keyUp, .flagsChanged:
             return keyboardRouter.handle(type: type, event: event)
@@ -2003,10 +2289,18 @@ final class SkeletonKeyAppDelegate: NSObject, NSApplicationDelegate {
             self?.clipboardBridge.applyRemote(text)
         }
         mouseRouter = MouseEventRouter(state: state, connection: connectionManager)
+        let savedSpeed = UserDefaults.standard.object(forKey: "SkeletonKey.mouseSpeed") != nil
+            ? UserDefaults.standard.double(forKey: "SkeletonKey.mouseSpeed")
+            : 1.0
+        mouseRouter.setMouseSpeed(savedSpeed)
+        mouseRouter.setInvertScroll(UserDefaults.standard.bool(forKey: "SkeletonKey.invertScroll"))
         keyboardRouter = KeyboardEventRouter(state: state, connection: connectionManager)
         keyboardRouter.setToggleHotKey(hotKeyBinding)
         keyboardRouter.setInvertCommandControl(
             UserDefaults.standard.bool(forKey: "SkeletonKey.invertCommandControl")
+        )
+        keyboardRouter.setUseMacLayoutText(
+            UserDefaults.standard.bool(forKey: "SkeletonKey.useMacLayoutText")
         )
         keyboardRouter.onToggleHotKey = { [weak self] in
             self?.toggleRemoteMode()
@@ -2047,6 +2341,9 @@ final class SkeletonKeyAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         statusController.update(remoteActive: false, connectionState: .disconnected)
+        statusController.setToggleAction { [weak self] in
+            self?.toggleRemoteMode()
+        }
         statusController.setShowWindowAction { [weak self] in
             self?.controlWindow.showWindow(nil)
         }
@@ -2070,6 +2367,18 @@ final class SkeletonKeyAppDelegate: NSObject, NSApplicationDelegate {
         controlWindow.onInvertCommandControlChanged = { [weak self] enabled in
             self?.keyboardRouter.setInvertCommandControl(enabled)
             appLog("invertCommandControl=\(enabled)")
+        }
+        controlWindow.onInvertScrollChanged = { [weak self] enabled in
+            self?.mouseRouter.setInvertScroll(enabled)
+            appLog("invertScroll=\(enabled)")
+        }
+        controlWindow.onUseMacLayoutTextChanged = { [weak self] enabled in
+            self?.keyboardRouter.setUseMacLayoutText(enabled)
+            appLog("useMacLayoutText=\(enabled)")
+        }
+        controlWindow.onMouseSpeedChanged = { [weak self] speed in
+            self?.mouseRouter.setMouseSpeed(speed)
+            appLog("mouseSpeed=\(speed)")
         }
         controlWindow.updateStatus(remoteActive: false, connectionState: .disconnected)
         controlWindow.updateHistory(SavedEndpoint.loadHistory())

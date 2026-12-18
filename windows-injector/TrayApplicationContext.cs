@@ -5,32 +5,34 @@ using System.Windows.Forms;
 namespace WindowsInjector;
 
 /// <summary>
-/// Owns the tray icon, the settings window, and the listener's lifecycle.
-/// Using ApplicationContext instead of a normal Form-based Main means the
-/// app has no primary window that, if closed, would quit the whole app.
-/// Same tray-icon-persists model as the Mac app's menu bar item.
+/// Owns the tray icon, the settings window, clipboard bridging, and either:
+/// - Service mode: connects to the running SYSTEM service (SkeletonKeyService)
+///   over Named Pipe for full UAC / elevated window / lock-screen support; or
+/// - Standalone mode: runs an in-process InputListener (portable double-click).
 /// </summary>
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly InputListener listener = new();
+    private readonly ServiceTrayClient serviceClient = new();
+    private readonly bool useServiceMode;
     private readonly NotifyIcon trayIcon;
     private readonly SettingsForm settingsForm;
     private readonly ToolStripMenuItem statusMenuItem;
+    private readonly ToolStripMenuItem uacMenuItem;
     private readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 300 };
-    private readonly bool startMinimized;
     private string? suppressClipboardText;
     private string? lastSentClipboardText;
     private bool capturing;
 
     public TrayApplicationContext(int? cliPortOverride, bool startMinimized = false)
     {
-        this.startMinimized = startMinimized;
-        settingsForm = new SettingsForm(listener);
-        // Force handle creation now so BeginInvoke below is safe even before
-        // the window has ever been shown.
+        useServiceMode = ServiceInstaller.IsServiceRunning() || ServiceInstaller.IsServiceInstalled();
+
+        settingsForm = new SettingsForm(ApplyPortChange);
         _ = settingsForm.Handle;
 
         statusMenuItem = new ToolStripMenuItem("Starting…") { Enabled = false };
+        uacMenuItem = BuildUacMenuItem();
         var openItem = new ToolStripMenuItem("Open SkeletonKey", null, (_, _) => ShowSettings());
         var quitItem = new ToolStripMenuItem("Quit", null, (_, _) => ExitApplication());
 
@@ -38,6 +40,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(statusMenuItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(openItem);
+        menu.Items.Add(uacMenuItem);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(quitItem);
 
         trayIcon = new NotifyIcon
@@ -51,33 +55,71 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         clipboardTimer.Tick += (_, _) => PollClipboard();
 
-        listener.Listening += port =>
-            RunOnUiThread(() => UpdateState(listening: true, connected: false, capturing: false, port: port));
-        listener.ClientConnected += () =>
-            RunOnUiThread(() => UpdateState(listening: true, connected: true, capturing: false, port: listener.Port));
-        listener.ClientDisconnected += () =>
-            RunOnUiThread(() => UpdateState(listening: true, connected: false, capturing: false, port: listener.Port));
-        listener.CapturingChanged += capturing =>
-            RunOnUiThread(() => UpdateState(listening: true, connected: true, capturing: capturing, port: listener.Port));
-        listener.ClipboardReceived += text =>
-            RunOnUiThread(() => ApplyRemoteClipboard(text));
-        // Must be synchronous: Mac is waiting for the reply on the same socket.
-        listener.ClipboardRequested += () =>
+        if (useServiceMode)
         {
-            if (settingsForm.InvokeRequired)
+            serviceClient.StateReceived += (listening, connected, isCapturing, port, error) =>
+                RunOnUiThread(() => UpdateState(listening, connected, isCapturing, port, error));
+            serviceClient.ServiceConnectionChanged += isConnected =>
+                RunOnUiThread(() =>
+                {
+                    settingsForm.UpdateUacStatus(isConnected);
+                    if (!isConnected)
+                    {
+                        UpdateState(false, false, false, serviceClient.Port, "Waiting for UAC service…");
+                    }
+                });
+            serviceClient.ClipboardReceived += text =>
+                RunOnUiThread(() => ApplyRemoteClipboard(text));
+            serviceClient.ClipboardRequested += () =>
             {
-                settingsForm.Invoke(new Action(FlushClipboardToMac));
-            }
-            else
-            {
-                FlushClipboardToMac();
-            }
-        };
-        listener.ErrorOccurred += message =>
-            RunOnUiThread(() => UpdateState(listening: false, connected: false, capturing: false, port: listener.Port, error: message));
+                if (settingsForm.InvokeRequired)
+                {
+                    settingsForm.Invoke(new Action(FlushClipboardToMac));
+                }
+                else
+                {
+                    FlushClipboardToMac();
+                }
+            };
 
-        var startPort = cliPortOverride ?? Settings.LoadPort();
-        listener.Start(startPort);
+            settingsForm.UpdateUacStatus(true);
+            serviceClient.Start();
+            if (cliPortOverride is int p)
+            {
+                Settings.SavePort(p);
+                serviceClient.RequestPortChange(p);
+            }
+        }
+        else
+        {
+            listener.Listening += port =>
+                RunOnUiThread(() => UpdateState(listening: true, connected: false, capturing: false, port: port));
+            listener.ClientConnected += () =>
+                RunOnUiThread(() => UpdateState(listening: true, connected: true, capturing: false, port: listener.Port));
+            listener.ClientDisconnected += () =>
+                RunOnUiThread(() => UpdateState(listening: true, connected: false, capturing: false, port: listener.Port));
+            listener.CapturingChanged += isCapturing =>
+                RunOnUiThread(() => UpdateState(listening: true, connected: true, capturing: isCapturing, port: listener.Port));
+            listener.ClipboardReceived += text =>
+                RunOnUiThread(() => ApplyRemoteClipboard(text));
+            listener.ClipboardRequested += () =>
+            {
+                if (settingsForm.InvokeRequired)
+                {
+                    settingsForm.Invoke(new Action(FlushClipboardToMac));
+                }
+                else
+                {
+                    FlushClipboardToMac();
+                }
+            };
+            listener.ErrorOccurred += message =>
+                RunOnUiThread(() => UpdateState(listening: false, connected: false, capturing: false, port: listener.Port, error: message));
+
+            settingsForm.UpdateUacStatus(false);
+            var startPort = cliPortOverride ?? Settings.LoadPort();
+            listener.Start(startPort);
+        }
 
         if (startMinimized)
         {
@@ -89,9 +131,40 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private ToolStripMenuItem BuildUacMenuItem()
+    {
+        var installed = ServiceInstaller.IsServiceInstalled();
+        return new ToolStripMenuItem(
+            installed ? "Uninstall UAC Service…" : "Install UAC Service…",
+            null,
+            (_, _) =>
+            {
+                var arg = installed ? "--uninstall-service" : "--install-service";
+                if (ServiceInstaller.TryRelaunchElevated(arg))
+                {
+                    ExitApplication();
+                }
+            });
+    }
+
+    private void ApplyPortChange(int port)
+    {
+        if (useServiceMode)
+        {
+            serviceClient.RequestPortChange(port);
+        }
+        else
+        {
+            listener.Start(port);
+        }
+    }
+
     private void RunOnUiThread(Action action)
     {
-        settingsForm.BeginInvoke((MethodInvoker)(() => action()));
+        if (!settingsForm.IsDisposed)
+        {
+            settingsForm.BeginInvoke((MethodInvoker)(() => action()));
+        }
     }
 
     private void UpdateState(bool listening, bool connected, bool capturing, int port, string? error = null)
@@ -106,7 +179,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var statusText = error
             ?? (capturing ? "Capturing" : connected ? "Connected (idle)" : listening ? $"Listening on {port}" : "Stopped");
-        // Tray tooltip keeps the port; the window pill is state-only.
         trayIcon.Text = $"SkeletonKey: {statusText}";
         statusMenuItem.Text = statusText;
 
@@ -183,8 +255,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 return;
             }
 
-            // On an explicit flush/request, skip only if this is still the
-            // text we just applied from the Mac (no local copy happened).
             if (force && text == suppressClipboardText)
             {
                 return;
@@ -197,7 +267,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             lastSentClipboardText = text;
             suppressClipboardText = null;
-            listener.SendClipboard(text);
+            if (useServiceMode)
+            {
+                serviceClient.SendClipboard(text);
+            }
+            else
+            {
+                listener.SendClipboard(text);
+            }
         }
         catch (Exception)
         {
@@ -214,6 +291,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         clipboardTimer.Stop();
         trayIcon.Visible = false;
+        serviceClient.Stop();
         listener.Stop();
         Application.Exit();
     }

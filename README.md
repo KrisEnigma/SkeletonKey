@@ -38,20 +38,19 @@ error.
 | --- | --- |
 | Hotkey | Default **⌘⌥K**. Unlock the row to record a new combo (needs ⌘ ⌥ ⌃ or ⇧). |
 | ⌘ as Ctrl | Enable **Invert ⌘ and ⌃** for Mac-style copy/paste on Windows. |
+| Keypresses | Sends real PS/2 Set-1 hardware scancodes by default (games, key-hold, Alt+letter, media keys). Enable **Use Mac layout for typing** if your Mac and Windows keyboard layouts differ. |
+| Mouse / Scroll | Adjust **Mouse speed** (`0.4×`–`2.5×`) or **Invert scroll direction** in the Mac window. |
 | Clipboard | Plain text both ways while forwarding; flushed on Start/Stop. |
 | Remote PC | `ngrok tcp 12653`, then point the Mac at the ngrok `host:port`. |
 | Windows tray | Close hides to tray. Port is under Edit / Apply. |
-| Login (tray) | Shortcut target: `"...\SkeletonKey.exe" --minimized` |
+| UAC / Admin / Lock screen | Run `powershell -ExecutionPolicy Bypass -File install-service.ps1` as Administrator (or tray → **Install UAC Service…**). Runs a SYSTEM service that switches seamlessly onto the Winlogon secure desktop for UAC prompts (`consent.exe`), elevated admin apps, and the Windows lock/logon screen (`LogonUI.exe`). |
+| Login (tray) | Shortcut target: `"...\SkeletonKey.exe" --minimized` (auto-installed by `install-service.ps1`). |
 
 ## Limits
 
-- UAC: the Yes/No elevation prompt can't be clicked remotely. Windows puts
-  it on a secure desktop; use the PC's own mouse/keyboard for that dialog.
-- Games: letter keys arrive as typed text, not physical presses, so WASD and
-  similar binds don't work. Many titles also ignore injected input entirely.
-- Option+letter types Mac punctuation; it doesn't do Windows Alt+letter menu
-  shortcuts. Alt+Tab / Alt+F4 still work.
-- No media / Mission Control / brightness keys.
+- UAC / Lock screen without service: if you run `SkeletonKey.exe` standalone without installing the UAC service, Windows blocks `SendInput` to elevated apps and the Winlogon secure desktop. Install the service once to lift this limit.
+- Anti-cheat games: hardware scancodes work in standard games (WASD, key-hold, etc.), though kernel anti-cheats that block all `SendInput` injection may still ignore software input.
+- No Mission Control / brightness keys (Volume, Mute, Play/Pause, Next, Previous are forwarded).
 - Unauthenticated TCP. Use a LAN or a tunnel you trust; don't expose the port.
 
 ## Build notes
