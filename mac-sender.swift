@@ -1010,8 +1010,8 @@ private final class ConnectionManager {
     }
 
     func ensureConnected() {
-        queue.async {
-            guard self.connection == nil else {
+        queue.async { [weak self] in
+            guard let self, self.connection == nil else {
                 return
             }
 
