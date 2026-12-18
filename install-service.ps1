@@ -26,10 +26,10 @@ $trayTaskName = "SkeletonKeyTray"
 $firewallRuleName = "SkeletonKey (TCP)"
 
 if ($Uninstall) {
-    & schtasks.exe /End /TN $serviceTaskName 2>$null | Out-Null
+    Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    & schtasks.exe /Delete /TN $serviceTaskName /F 2>$null | Out-Null
-    & schtasks.exe /Delete /TN $trayTaskName /F 2>$null | Out-Null
+    Unregister-ScheduledTask -TaskName $serviceTaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $trayTaskName -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     Write-Host "SkeletonKey UAC service uninstalled."
     exit 0
@@ -45,7 +45,8 @@ if (-not (Test-Path $publishedExe)) {
     throw "Build did not produce $publishedExe"
 }
 
-& schtasks.exe /End /TN $serviceTaskName 2>$null | Out-Null
+Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
+Stop-Process -Name SkeletonKey -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
