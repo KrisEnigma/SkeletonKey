@@ -77,6 +77,24 @@ Register-ScheduledTask -TaskName $serviceTaskName -Action $svcAction -Trigger $s
     -Principal $svcPrincipal -Settings $svcSettings -Force `
     -Description "SkeletonKey SYSTEM input service (supports elevated windows, UAC prompts, and lock/logon screen)." | Out-Null
 
+# Remove stale Startup-folder shortcuts that would launch a second tray instance.
+$startupDirs = @(
+    [Environment]::GetFolderPath('Startup'),
+    [Environment]::GetFolderPath('CommonStartup')
+)
+foreach ($dir in $startupDirs) {
+    if (-not $dir) { continue }
+    Get-ChildItem -LiteralPath $dir -Filter 'SkeletonKey*.lnk' -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+        Write-Host "Removed stale startup shortcut: $($_.FullName)"
+    }
+}
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+if (Get-ItemProperty -Path $runKey -Name "SkeletonKey" -ErrorAction SilentlyContinue) {
+    Remove-ItemProperty -Path $runKey -Name "SkeletonKey" -ErrorAction SilentlyContinue
+    Write-Host "Removed stale HKCU Run entry: SkeletonKey"
+}
+
 # Register user-session tray task (for status icon & bidirectional clipboard sync).
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trayAction = New-ScheduledTaskAction -Execute $destExe -Argument "--minimized" -WorkingDirectory $InstallDir
