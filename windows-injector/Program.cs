@@ -60,7 +60,7 @@ internal static class Program
             return WorkerHost.Run(workerPipe);
         }
 
-        Application.SetHighDpiMode(HighDpiMode.SystemAware);
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 

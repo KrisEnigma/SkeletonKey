@@ -11,5 +11,7 @@
     <AssemblyTitle>SkeletonKey</AssemblyTitle>
     <RootNamespace>WindowsInjector</RootNamespace>
     <ApplicationIcon>..\assets\SkeletonKey.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 </Project>
