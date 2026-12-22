@@ -70,14 +70,53 @@ internal sealed class InputInjector
 
     public void InjectMouseScroll(int horizontal, int vertical)
     {
+        InjectWheel(horizontal * WheelDelta, vertical * WheelDelta);
+    }
+
+    /// <summary>
+    /// High-resolution wheel units already in SendInput mouseData form
+    /// (120 = one notch). Used for Mac trackpad pixel / fractional-line
+    /// scrolling so small gestures aren't quantized away.
+    /// </summary>
+    public void InjectMouseScrollPrecise(int horizontal, int vertical)
+    {
+        InjectWheel(horizontal, vertical);
+    }
+
+    /// <summary>
+    /// Pinch-to-zoom as Ctrl+wheel, the Windows equivalent of Mac magnify.
+    /// </summary>
+    public void InjectPinchZoom(int verticalWheel)
+    {
+        if (verticalWheel == 0)
+        {
+            return;
+        }
+
+        var ctrlHeld = heldScancodes.Contains((0x1D, false)) || heldScancodes.Contains((0x1D, true));
+        if (!ctrlHeld)
+        {
+            InjectScancode(0x1D, extended: false, isDown: true);
+        }
+
+        SendMouseInput(0, 0, verticalWheel, MouseEventFlags.Wheel);
+
+        if (!ctrlHeld)
+        {
+            InjectScancode(0x1D, extended: false, isDown: false);
+        }
+    }
+
+    private void InjectWheel(int horizontal, int vertical)
+    {
         if (vertical != 0)
         {
-            SendMouseInput(0, 0, vertical * WheelDelta, MouseEventFlags.Wheel);
+            SendMouseInput(0, 0, vertical, MouseEventFlags.Wheel);
         }
 
         if (horizontal != 0)
         {
-            SendMouseInput(0, 0, horizontal * WheelDelta, MouseEventFlags.HWheel);
+            SendMouseInput(0, 0, horizontal, MouseEventFlags.HWheel);
         }
     }
 
@@ -248,8 +287,8 @@ internal sealed class InputInjector
     }
 
     /// <summary>
-    /// Executes one protocol input line (move, button, scroll, sc, vk, text,
-    /// release-all). Returns true if handled.
+    /// Executes one protocol input line (move, button, scroll, scrollpx, zoom,
+    /// sc, vk, text, release-all). Returns true if handled.
     /// </summary>
     public bool ExecuteCommand(string command, string rest)
     {
@@ -285,6 +324,27 @@ internal sealed class InputInjector
                     InjectMouseScroll(
                         int.Parse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture),
                         int.Parse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture));
+                }
+                return true;
+            }
+            case "scrollpx":
+            {
+                var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (parts.Length >= 2)
+                {
+                    InjectMouseScrollPrecise(
+                        int.Parse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture),
+                        int.Parse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture));
+                }
+                return true;
+            }
+            case "zoom":
+            {
+                var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (parts.Length >= 1)
+                {
+                    InjectPinchZoom(
+                        int.Parse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture));
                 }
                 return true;
             }

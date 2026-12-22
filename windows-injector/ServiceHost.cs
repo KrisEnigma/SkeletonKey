@@ -228,6 +228,8 @@ internal sealed class ServiceHost
             case "move":
             case "button":
             case "scroll":
+            case "scrollpx":
+            case "zoom":
             case "sc":
             case "vk":
             case "text":

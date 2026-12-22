@@ -282,7 +282,7 @@ internal sealed class InputListener
                     {
                         break;
                     }
-                    if (!capturing && command is "move" or "button" or "scroll" or "sc" or "vk" or "text")
+                    if (!capturing && command is "move" or "button" or "scroll" or "scrollpx" or "zoom" or "sc" or "vk" or "text")
                     {
                         break;
                     }
