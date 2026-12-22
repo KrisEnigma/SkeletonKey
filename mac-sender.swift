@@ -1341,6 +1341,11 @@ private final class MouseEventRouter {
     private var scrollRemainderV: Double = 0
     /// Fractional Ctrl+wheel units leftover from pinch-to-zoom.
     private var zoomRemainder: Double = 0
+    /// Last pinch packet applied, so the listen tap and AppKit monitors don't
+    /// both forward the same gesture twice.
+    private enum MagnifySource { case tap, appKit }
+    private var lastMagnifyTime: TimeInterval = 0
+    private var lastMagnifySource: MagnifySource = .tap
 
     init(state: SharedState, connection: ConnectionManager) {
         self.state = state
@@ -1417,30 +1422,70 @@ private final class MouseEventRouter {
             return
         }
         if smart {
-            applyMagnify(0.15)
+            applyMagnifyGesture(0.15, timestamp: Self.seconds(fromCG: event.timestamp), source: .tap)
             return
         }
-        if let nsEvent = NSEvent(cgEvent: event) {
-            applyMagnify(Double(nsEvent.magnification))
+        guard let nsEvent = NSEvent(cgEvent: event), nsEvent.type == .magnify else {
+            return
+        }
+        // Only query .magnification on a real magnify event. Calling it on a
+        // scrollWheel NSEvent raises an AppKit exception and takes out the
+        // tap/process, which is why both scroll and pinch died together.
+        applyMagnifyGesture(
+            Double(nsEvent.magnification),
+            timestamp: nsEvent.timestamp,
+            source: .tap)
+    }
+
+    /// AppKit global/local monitor fallback: gesture events often skip CGEvent
+    /// taps. Monitors observe without consuming, so two-finger scroll survives.
+    fileprivate func handleAppKitGesture(_ event: NSEvent) {
+        guard state.isCapturing() else {
+            return
+        }
+        switch event.type {
+        case .magnify:
+            applyMagnifyGesture(
+                Double(event.magnification),
+                timestamp: event.timestamp,
+                source: .appKit)
+        case .smartMagnify:
+            applyMagnifyGesture(0.15, timestamp: event.timestamp, source: .appKit)
+        default:
+            break
         }
     }
 
-    /// Two-finger pan is scrollWheel. Pinch is either a separate magnify
-    /// event (listen-only tap) or a scrollWheel with a *large* magnification.
-    /// Tiny leftover mag on pan must not send Ctrl+wheel or browsers zoom
-    /// instead of scrolling.
-    private func handleScroll(_ event: CGEvent) {
-        if let mag = pinchMagnification(from: event) {
-            applyMagnify(mag)
+    private static func seconds(fromCG timestamp: CGEventTimestamp) -> TimeInterval {
+        Double(timestamp) / 1_000_000_000.0
+    }
+
+    /// The gesture tap and AppKit monitors can both deliver the same pinch
+    /// packet. Ignore the second copy when they share a timestamp.
+    private func applyMagnifyGesture(_ magnification: Double, timestamp: TimeInterval, source: MagnifySource) {
+        guard magnification != 0 else {
             return
         }
+        if source != lastMagnifySource && abs(timestamp - lastMagnifyTime) < 0.02 {
+            return
+        }
+        lastMagnifySource = source
+        lastMagnifyTime = timestamp
+        applyMagnify(magnification)
+    }
 
+    /// Trackpad scrolling is continuous and must use the PointDelta (pixel)
+    /// fields; DeltaAxis is chunked/unreliable for trackpads. Discrete wheel
+    /// mice use DeltaAxis line ticks. Pinch is a separate magnify event and is
+    /// never decoded from scrollWheel.
+    private func handleScroll(_ event: CGEvent) {
         let sign: Int64 = invertScroll ? -1 : 1
-        var horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
-        var vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+        let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        var horizontal: Int64
+        var vertical: Int64
 
-        if horizontal == 0 && vertical == 0 {
-            let pixelsPerTick = 2.0
+        if continuous {
+            let pixelsPerTick = 4.0
             scrollRemainderH += Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
             scrollRemainderV += Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1))
             horizontal = Int64((scrollRemainderH / pixelsPerTick).rounded(.towardZero))
@@ -1448,6 +1493,8 @@ private final class MouseEventRouter {
             scrollRemainderH -= Double(horizontal) * pixelsPerTick
             scrollRemainderV -= Double(vertical) * pixelsPerTick
         } else {
+            horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+            vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
             scrollRemainderH = 0
             scrollRemainderV = 0
         }
@@ -1457,15 +1504,6 @@ private final class MouseEventRouter {
         if horizontal != 0 || vertical != 0 {
             connection.send("scroll \(horizontal) \(vertical)")
         }
-    }
-
-    private func pinchMagnification(from event: CGEvent) -> Double? {
-        guard let nsEvent = NSEvent(cgEvent: event) else {
-            return nil
-        }
-        let mag = Double(nsEvent.magnification)
-        // Real pinch steps are ~0.05–0.2; pan leftovers are usually << 0.02.
-        return abs(mag) >= 0.05 ? mag : nil
     }
 
     /// Windows Ctrl+wheel zooms in discrete 120-unit notches. Accumulate
@@ -2177,6 +2215,8 @@ private final class InputTapController {
     private let keyboardRouter: KeyboardEventRouter
     private var tap: CFMachPort?
     private var magnifyTap: CFMachPort?
+    private var gestureMonitor: Any?
+    private var localGestureMonitor: Any?
 
     init(mouseRouter: MouseEventRouter, keyboardRouter: KeyboardEventRouter) {
         self.mouseRouter = mouseRouter
@@ -2250,25 +2290,38 @@ private final class InputTapController {
         CGEvent.tapEnable(tap: tap, enable: true)
 
         installMagnifyListenTap()
+        installMagnifyMonitors()
         return tap
     }
 
-    /// Pinch must be observed without consuming. A listen-only tap on
-    /// magnify/smartMagnify leaves the two-finger scroll pipeline intact.
+    /// Full gesture-family mask. A narrow magnify-only mask can be skipped by
+    /// the window server; the tap is listen-only and acts only on types 30/32.
+    private static let gestureEventMask: CGEventMask = {
+        let types: [UInt32] = [18, 19, 20, 29, 30, 31, 32]
+        return types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1)) }
+    }()
+
+    /// Pinch must be observed without consuming. A listen-only tap leaves the
+    /// two-finger scroll pipeline intact.
     private func installMagnifyListenTap() {
         guard magnifyTap == nil else {
             return
         }
 
-        let mask =
-            CGEventMask(1 << MouseEventRouter.magnifyEvent) |
-            CGEventMask(1 << MouseEventRouter.smartMagnifyEvent)
+        let mask = Self.gestureEventMask
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else {
                 return Unmanaged.passUnretained(event)
             }
             let controller = Unmanaged<InputTapController>.fromOpaque(userInfo).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = controller.magnifyTap {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                    appLog("magnify event tap re-enabled after \(type == .tapDisabledByTimeout ? "timeout" : "userInput")")
+                }
+                return Unmanaged.passUnretained(event)
+            }
             if type.rawValue == MouseEventRouter.smartMagnifyEvent {
                 controller.mouseRouter.handleMagnifyEvent(event, smart: true)
             } else if type.rawValue == MouseEventRouter.magnifyEvent {
@@ -2285,6 +2338,7 @@ private final class InputTapController {
             callback: callback,
             userInfo: userInfo
         ) else {
+            appLog("Magnify event tap unavailable; relying on AppKit gesture monitors.")
             return
         }
 
@@ -2292,6 +2346,24 @@ private final class InputTapController {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, magnifyTap, 0)
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
         CGEvent.tapEnable(tap: magnifyTap, enable: true)
+    }
+
+    /// AppKit monitors cover systems where magnify events never reach the tap.
+    /// Global sees other apps, local sees SkeletonKey's own window; neither
+    /// consumes the event.
+    private func installMagnifyMonitors() {
+        let types: NSEvent.EventTypeMask = [.magnify, .smartMagnify]
+        if gestureMonitor == nil {
+            gestureMonitor = NSEvent.addGlobalMonitorForEvents(matching: types) { [weak self] event in
+                self?.mouseRouter.handleAppKitGesture(event)
+            }
+        }
+        if localGestureMonitor == nil {
+            localGestureMonitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] event in
+                self?.mouseRouter.handleAppKitGesture(event)
+                return event
+            }
+        }
     }
 
     private func route(type: CGEventType, event: CGEvent) -> Bool {
