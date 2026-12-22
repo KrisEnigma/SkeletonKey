@@ -2206,13 +2206,13 @@ private final class InputTapController {
             CGEventMask(1 << CGEventType.rightMouseDragged.rawValue) |
             CGEventMask(1 << CGEventType.otherMouseDragged.rawValue) |
             CGEventMask(1 << CGEventType.scrollWheel.rawValue) |
-            (CGEventMask(1) << MouseEventRouter.rotateEvent) |
-            (CGEventMask(1) << MouseEventRouter.beginGestureEvent) |
-            (CGEventMask(1) << MouseEventRouter.endGestureEvent) |
-            (CGEventMask(1) << MouseEventRouter.gestureEvent) |
-            (CGEventMask(1) << MouseEventRouter.magnifyEvent) |
-            (CGEventMask(1) << MouseEventRouter.swipeEvent) |
-            (CGEventMask(1) << MouseEventRouter.smartMagnifyEvent)
+            CGEventMask(1 << MouseEventRouter.rotateEvent) |
+            CGEventMask(1 << MouseEventRouter.beginGestureEvent) |
+            CGEventMask(1 << MouseEventRouter.endGestureEvent) |
+            CGEventMask(1 << MouseEventRouter.gestureEvent) |
+            CGEventMask(1 << MouseEventRouter.magnifyEvent) |
+            CGEventMask(1 << MouseEventRouter.swipeEvent) |
+            CGEventMask(1 << MouseEventRouter.smartMagnifyEvent)
 
         let keyboardMask =
             CGEventMask(1 << CGEventType.keyDown.rawValue) |
