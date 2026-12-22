@@ -1491,13 +1491,13 @@ private final class MouseEventRouter {
 
     // NSEventTypeRotate / BeginGesture / EndGesture / Gesture / Magnify /
     // Swipe / SmartMagnify — not exposed on CGEventType.
-    fileprivate static let rotateEvent: UInt64 = 18
-    fileprivate static let beginGestureEvent: UInt64 = 19
-    fileprivate static let endGestureEvent: UInt64 = 20
-    fileprivate static let gestureEvent: UInt64 = 29
-    fileprivate static let magnifyEvent: UInt64 = 30
-    fileprivate static let swipeEvent: UInt64 = 31
-    fileprivate static let smartMagnifyEvent: UInt64 = 32
+    fileprivate static let rotateEvent: UInt32 = 18
+    fileprivate static let beginGestureEvent: UInt32 = 19
+    fileprivate static let endGestureEvent: UInt32 = 20
+    fileprivate static let gestureEvent: UInt32 = 29
+    fileprivate static let magnifyEvent: UInt32 = 30
+    fileprivate static let swipeEvent: UInt32 = 31
+    fileprivate static let smartMagnifyEvent: UInt32 = 32
 }
 
 /// Translates physical key presses into what the Mac's *current keyboard
