@@ -47,7 +47,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         trayIcon = new NotifyIcon
         {
             Icon = TrayIcons.CreateBadged(Color.Red),
-            Text = "SkeletonKey",
+            Text = $"SkeletonKey {AppVersion.Display}",
             Visible = true,
             ContextMenuStrip = menu
         };
@@ -179,7 +179,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var statusText = error
             ?? (capturing ? "Capturing" : connected ? "Connected (idle)" : listening ? $"Listening on {port}" : "Stopped");
-        trayIcon.Text = $"SkeletonKey: {statusText}";
+        trayIcon.Text = $"SkeletonKey {AppVersion.Display}: {statusText}";
         statusMenuItem.Text = statusText;
 
         settingsForm.UpdateStatus(listening, port, connected, capturing, error);

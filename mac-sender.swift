@@ -587,6 +587,11 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
         appNameLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         appNameLabel.textColor = .tertiaryLabelColor
 
+        let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0"
+        let versionLabel = NSTextField(labelWithString: "v\(shortVersion)")
+        versionLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        versionLabel.textColor = .tertiaryLabelColor
+
         statusDotView.image = Self.dotImage(color: .systemOrange, diameter: 8)
         statusTextField.font = .systemFont(ofSize: 13, weight: .semibold)
         statusTextField.textColor = .systemOrange
@@ -791,12 +796,13 @@ private final class ControlWindowController: NSWindowController, NSWindowDelegat
         footerRow.alignment = .centerY
         footerRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let mainStack = NSStackView(views: [appNameLabel, statusPill, divider, settingsCard, toggleButton, footerRow])
+        let mainStack = NSStackView(views: [appNameLabel, versionLabel, statusPill, divider, settingsCard, toggleButton, footerRow])
         mainStack.orientation = .vertical
         mainStack.alignment = .centerX
         mainStack.spacing = 18
         mainStack.translatesAutoresizingMaskIntoConstraints = false
-        mainStack.setCustomSpacing(10, after: appNameLabel)
+        mainStack.setCustomSpacing(2, after: appNameLabel)
+        mainStack.setCustomSpacing(10, after: versionLabel)
         mainStack.setCustomSpacing(20, after: statusPill)
         mainStack.setCustomSpacing(22, after: divider)
 

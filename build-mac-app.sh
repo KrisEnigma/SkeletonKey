@@ -17,6 +17,8 @@ macos_path="$contents_path/MacOS"
 resources_path="$contents_path/Resources"
 plist_path="$contents_path/Info.plist"
 executable_path="$macos_path/$app_name"
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+app_version="$(tr -d '[:space:]' < "$script_dir/VERSION")"
 
 identity_is_usable() {
   security find-identity -v -p codesigning "$keychain_path" 2>/dev/null \
@@ -146,9 +148,9 @@ cat > "$plist_path" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>${app_version}</string>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>${app_version}</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIconName</key>

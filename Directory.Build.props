@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <Version Condition="Exists('$(MSBuildThisFileDirectory)VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
+    <Version Condition="'$(Version)' == ''">0.2.0</Version>
+    <FileVersion>$(Version).0</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <Product>SkeletonKey</Product>
+  </PropertyGroup>
+</Project>

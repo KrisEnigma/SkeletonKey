@@ -13,9 +13,9 @@ namespace WindowsInjector;
 /// </summary>
 internal sealed class SettingsForm : Form
 {
-    private const int ContentWidth = 320;
+    private const int ContentWidth = 332;
     private const int FieldHeight = 32;
-    private const int ActionButtonWidth = 72;
+    private const int ActionButtonWidth = 88;
 
     private static readonly Color Bg = Color.FromArgb(0x1C, 0x1C, 0x1E);
     private static readonly Color CardBg = Color.FromArgb(0x2C, 0x2C, 0x2E);
@@ -48,6 +48,7 @@ internal sealed class SettingsForm : Form
         // never tears down the shared tray brand icon.
         Icon = (Icon)TrayIcons.AppIcon.Clone();
 
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "SkeletonKey";
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -58,14 +59,25 @@ internal sealed class SettingsForm : Form
         BackColor = Bg;
         ForeColor = TextPrimary;
         Font = new Font("Segoe UI", 9f);
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        AutoSize = false;
         Padding = new Padding(0);
+        ClientSize = new Size(388, 508);
+        MinimumSize = new Size(388, 508);
 
         var brandLabel = new Label
         {
             Text = "SKELETONKEY",
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 2),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+
+        var versionLabel = new Label
+        {
+            Text = "v" + AppVersion.Display,
+            Font = new Font("Segoe UI", 8f),
             ForeColor = TextMuted,
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 10),
@@ -129,17 +141,14 @@ internal sealed class SettingsForm : Form
             ForeColor = TextMuted,
             AutoSize = false,
             Width = ContentWidth - 32,
-            Height = 18,
+            Height = 20,
             TextAlign = ContentAlignment.MiddleCenter,
             Margin = new Padding(0, 0, 0, 8),
             BackColor = Color.Transparent
         };
 
-        const int rowInnerWidth = ContentWidth - 32;
-        portBox.Width = rowInnerWidth - ActionButtonWidth - 8;
+        portBox.Dock = DockStyle.Fill;
         portBox.Height = FieldHeight;
-        portBox.MinimumSize = new Size(portBox.Width, FieldHeight);
-        portBox.MaximumSize = new Size(portBox.Width, FieldHeight);
         portBox.Font = new Font("Segoe UI", 11f);
         portBox.BackColor = FieldBg;
         portBox.ForeColor = TextPrimary;
@@ -151,23 +160,29 @@ internal sealed class SettingsForm : Form
 
         portActionButton.Size = new Size(ActionButtonWidth, FieldHeight);
         portActionButton.Margin = new Padding(0);
+        portActionButton.Anchor = AnchorStyles.Right;
         portActionButton.Cursor = Cursors.Hand;
         portActionButton.FlatStyle = FlatStyle.Flat;
         portActionButton.FlatAppearance.BorderSize = 0;
+        portActionButton.UseCompatibleTextRendering = true;
         portActionButton.Click += OnPortActionClicked;
 
-        var portRow = new FlowLayoutPanel
+        var portRow = new TableLayoutPanel
         {
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            ColumnCount = 2,
+            RowCount = 1,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.Transparent,
             Margin = new Padding(0),
-            Padding = new Padding(0)
+            Padding = new Padding(0),
+            Width = ContentWidth - 32
         };
-        portRow.Controls.Add(portBox);
-        portRow.Controls.Add(portActionButton);
+        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ActionButtonWidth));
+        portRow.RowStyles.Add(new RowStyle(SizeType.Absolute, FieldHeight));
+        portRow.Controls.Add(portBox, 0, 0);
+        portRow.Controls.Add(portActionButton, 1, 0);
 
         var cardStack = new FlowLayoutPanel
         {
@@ -225,12 +240,13 @@ internal sealed class SettingsForm : Form
         {
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AutoSize = false,
+            Dock = DockStyle.Fill,
             BackColor = Bg,
             Padding = new Padding(28, 28, 28, 24)
         };
         mainStack.Controls.Add(Centered(brandLabel));
+        mainStack.Controls.Add(Centered(versionLabel));
         mainStack.Controls.Add(Centered(statusPill));
         mainStack.Controls.Add(divider);
         mainStack.Controls.Add(portCard);
@@ -245,6 +261,7 @@ internal sealed class SettingsForm : Form
         MouseDown += (_, _) => ClearPortFocus();
         mainStack.MouseDown += (_, _) => ClearPortFocus();
         AttachClearFocus(brandLabel);
+        AttachClearFocus(versionLabel);
         AttachClearFocus(statusPill);
         AttachClearFocus(pillInner);
         AttachClearFocus(statusLabel);
@@ -414,8 +431,8 @@ internal sealed class SettingsForm : Form
     public void UpdateUacStatus(bool serviceActive)
     {
         uacLabel.Text = serviceActive
-            ? "UAC & Admin: Enabled (SYSTEM service)"
-            : "UAC & Admin: Disabled (install service from tray menu)";
+            ? "UAC / Admin: Enabled (SYSTEM service)"
+            : "UAC / Admin: Disabled (install service from tray menu)";
         uacLabel.ForeColor = serviceActive ? StatusGreen : TextMuted;
     }
 
@@ -508,30 +525,12 @@ internal sealed class SettingsForm : Form
             DoubleBuffered = true;
         }
 
-        protected override void OnSizeChanged(EventArgs e)
-        {
-            base.OnSizeChanged(e);
-            ApplyRegion();
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var brush = new SolidBrush(BackColor);
             using var path = RoundedRect(ClientRectangle, CornerRadius);
             e.Graphics.FillPath(brush, path);
-        }
-
-        private void ApplyRegion()
-        {
-            if (Width <= 0 || Height <= 0)
-            {
-                return;
-            }
-
-            using var path = RoundedRect(new Rectangle(0, 0, Width, Height), CornerRadius);
-            Region?.Dispose();
-            Region = new Region(path);
         }
     }
 }
