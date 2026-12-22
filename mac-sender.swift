@@ -1408,39 +1408,23 @@ private final class MouseEventRouter {
                 if let nsEvent = NSEvent(cgEvent: event) {
                     applyMagnify(Double(nsEvent.magnification))
                 }
-            } else if type.rawValue == Self.smartMagnifyEvent {
+                // Observe only. Swallowing magnify (or beginGesture) stops
+                // WindowServer from emitting scrollWheel for two-finger pans.
+                return false
+            }
+            if type.rawValue == Self.smartMagnifyEvent {
                 applyMagnify(0.15)
+                return false
             }
         }
 
         return true
     }
 
-    /// AppKit monitors are a fallback when magnify never hits the CGEvent tap.
-    /// They must not consume beginGesture — that is what produces scrollWheel.
-    fileprivate func handleAppKitGesture(_ event: NSEvent) {
-        guard state.isCapturing() else {
-            return
-        }
-        switch event.type {
-        case .magnify:
-            applyMagnify(Double(event.magnification))
-        case .smartMagnify:
-            applyMagnify(0.15)
-        default:
-            break
-        }
-    }
-
     /// Two-finger trackpad scroll is a gesture that *then* emits scrollWheel.
-    /// Swallowing beginGesture in the tap kills that pipeline. Pinch is a
-    /// separate magnify event; Control+scroll is the Accessibility zoom path.
+    /// Never treat those packets as pinch — NSEvent.magnification on a
+    /// scrollWheel event is often leftover/non-zero and would steal scrolling.
     private func handleScroll(_ event: CGEvent) {
-        if let nsEvent = NSEvent(cgEvent: event), nsEvent.magnification != 0 {
-            applyMagnify(Double(nsEvent.magnification))
-            return
-        }
-
         let sign: Int64 = invertScroll ? -1 : 1
         var horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
         var vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
@@ -1460,16 +1444,6 @@ private final class MouseEventRouter {
 
         horizontal *= sign
         vertical *= sign
-
-        // macOS "scroll gesture with modifier keys to zoom" is Control+wheel.
-        if event.flags.contains(.maskControl), vertical != 0 {
-            applyMagnify(Double(vertical) * 0.07)
-            if horizontal != 0 {
-                connection.send("scroll \(horizontal) 0")
-            }
-            return
-        }
-
         if horizontal != 0 || vertical != 0 {
             connection.send("scroll \(horizontal) \(vertical)")
         }
@@ -2183,8 +2157,6 @@ private final class InputTapController {
     private let mouseRouter: MouseEventRouter
     private let keyboardRouter: KeyboardEventRouter
     private var tap: CFMachPort?
-    private var gestureMonitor: Any?
-    private var localGestureMonitor: Any?
 
     init(mouseRouter: MouseEventRouter, keyboardRouter: KeyboardEventRouter) {
         self.mouseRouter = mouseRouter
@@ -2259,20 +2231,6 @@ private final class InputTapController {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
 
-        // Magnify often skips the CGEvent tap. Monitors observe it without
-        // consuming beginGesture (which would kill two-finger scroll).
-        let magnifyTypes: NSEvent.EventTypeMask = [.magnify, .smartMagnify]
-        if gestureMonitor == nil {
-            gestureMonitor = NSEvent.addGlobalMonitorForEvents(matching: magnifyTypes) { [weak self] event in
-                self?.mouseRouter.handleAppKitGesture(event)
-            }
-        }
-        if localGestureMonitor == nil {
-            localGestureMonitor = NSEvent.addLocalMonitorForEvents(matching: magnifyTypes) { [weak self] event in
-                self?.mouseRouter.handleAppKitGesture(event)
-                return event
-            }
-        }
         return tap
     }
 
