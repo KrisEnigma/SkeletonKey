@@ -1408,8 +1408,7 @@ private final class MouseEventRouter {
                 if let nsEvent = NSEvent(cgEvent: event) {
                     applyMagnify(Double(nsEvent.magnification))
                 }
-                // Observe only. Swallowing magnify (or beginGesture) stops
-                // WindowServer from emitting scrollWheel for two-finger pans.
+                // Observe only — consuming magnify kills two-finger scroll.
                 return false
             }
             if type.rawValue == Self.smartMagnifyEvent {
@@ -1421,10 +1420,14 @@ private final class MouseEventRouter {
         return true
     }
 
-    /// Two-finger trackpad scroll is a gesture that *then* emits scrollWheel.
-    /// Never treat those packets as pinch — NSEvent.magnification on a
-    /// scrollWheel event is often leftover/non-zero and would steal scrolling.
+    /// Trackpad pan and pinch both arrive as scrollWheel. A real pinch has
+    /// |magnification| ≳ 0.01; two-finger pan often has a tiny leftover
+    /// that is not exactly 0. Never replace scroll with zoom — send both.
     private func handleScroll(_ event: CGEvent) {
+        if let mag = pinchMagnification(from: event) {
+            applyMagnify(mag)
+        }
+
         let sign: Int64 = invertScroll ? -1 : 1
         var horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
         var vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
@@ -1447,6 +1450,14 @@ private final class MouseEventRouter {
         if horizontal != 0 || vertical != 0 {
             connection.send("scroll \(horizontal) \(vertical)")
         }
+    }
+
+    private func pinchMagnification(from event: CGEvent) -> Double? {
+        guard let nsEvent = NSEvent(cgEvent: event) else {
+            return nil
+        }
+        let mag = Double(nsEvent.magnification)
+        return abs(mag) >= 0.01 ? mag : nil
     }
 
     /// Windows Ctrl+wheel zooms in discrete 120-unit notches. Accumulate
