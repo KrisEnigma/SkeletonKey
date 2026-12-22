@@ -84,11 +84,12 @@ internal sealed class InputInjector
     }
 
     /// <summary>
-    /// Pinch-to-zoom as Ctrl+wheel, the Windows equivalent of Mac magnify.
+    /// Pinch-to-zoom as Ctrl+wheel. <paramref name="notches"/> is the number
+    /// of WHEEL_DELTA (120) steps; browsers ignore sub-notch deltas.
     /// </summary>
-    public void InjectPinchZoom(int verticalWheel)
+    public void InjectPinchZoom(int notches)
     {
-        if (verticalWheel == 0)
+        if (notches == 0)
         {
             return;
         }
@@ -99,7 +100,7 @@ internal sealed class InputInjector
             InjectScancode(0x1D, extended: false, isDown: true);
         }
 
-        SendMouseInput(0, 0, verticalWheel, MouseEventFlags.Wheel);
+        InjectWheel(horizontal: 0, vertical: notches * WheelDelta);
 
         if (!ctrlHeld)
         {
