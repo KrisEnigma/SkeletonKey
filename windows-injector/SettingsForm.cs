@@ -129,6 +129,8 @@ internal sealed class SettingsForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.Transparent,
+            BorderStyle = BorderStyle.None,
+            CellBorderStyle = TableLayoutPanelCellBorderStyle.None,
             Margin = new Padding(0),
             Padding = new Padding(14, 6, 14, 6)
         };
@@ -140,7 +142,10 @@ internal sealed class SettingsForm : Form
 
         statusPill.AutoSize = true;
         statusPill.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        statusPill.BackColor = BlendTint(StatusOrange);
+        statusPill.BorderStyle = BorderStyle.None;
+        // Square HWND stays form-colored; only the rounded path uses the tint.
+        statusPill.BackColor = Bg;
+        statusPill.FillColor = BlendTint(StatusOrange);
         statusPill.Margin = new Padding(0, 0, 0, 14);
         statusPill.Padding = new Padding(0);
         statusPill.Anchor = AnchorStyles.None;
@@ -454,7 +459,7 @@ internal sealed class SettingsForm : Form
         statusLabel.Text = error
             ?? (capturing ? "Capturing" : connected ? "Connected (idle)" : listening ? "Listening" : "Stopped");
 
-        statusPill.BackColor = BlendTint(color);
+        statusPill.FillColor = BlendTint(color);
         statusPill.Invalidate();
         statusLabel.Parent?.PerformLayout();
         statusPill.PerformLayout();
@@ -522,10 +527,14 @@ internal sealed class SettingsForm : Form
     {
         public RoundedPanel()
         {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
             DoubleBuffered = true;
+            BorderStyle = BorderStyle.None;
         }
 
         public int CornerRadius { get; set; } = 12;
+
+        public Color FillColor { get; set; } = Bg;
 
         public override Size GetPreferredSize(Size proposedSize)
         {
@@ -545,12 +554,20 @@ internal sealed class SettingsForm : Form
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
+            var backdrop = Parent?.BackColor ?? Bg;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var brush = new SolidBrush(Parent?.BackColor ?? Bg);
-            e.Graphics.FillRectangle(brush, ClientRectangle);
-            var radius = (int)Math.Round(CornerRadius * DeviceDpi / 96f);
-            using var fill = new SolidBrush(BackColor);
-            using var path = RoundedRect(ClientRectangle, radius);
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var backdropBrush = new SolidBrush(backdrop);
+            e.Graphics.FillRectangle(backdropBrush, ClientRectangle);
+            var radius = Math.Max(1, (int)Math.Round(CornerRadius * DeviceDpi / 96f));
+            var bounds = ClientRectangle;
+            if (bounds.Width > 1 && bounds.Height > 1)
+            {
+                bounds.Width -= 1;
+                bounds.Height -= 1;
+            }
+            using var fill = new SolidBrush(FillColor);
+            using var path = RoundedRect(bounds, radius);
             e.Graphics.FillPath(fill, path);
         }
     }
