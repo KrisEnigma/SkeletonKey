@@ -13,6 +13,8 @@ namespace WindowsInjector;
 /// </summary>
 internal sealed class SettingsForm : Form
 {
+    private const int LogicalClientWidth = 420;
+
     private static readonly Color Bg = Color.FromArgb(0x1C, 0x1C, 0x1E);
     private static readonly Color CardBg = Color.FromArgb(0x2C, 0x2C, 0x2E);
     private static readonly Color FieldBg = Color.FromArgb(0x3A, 0x3A, 0x3C);
@@ -25,7 +27,9 @@ internal sealed class SettingsForm : Form
     private static readonly Color StatusRed = Color.FromArgb(0xFF, 0x45, 0x3A);
 
     private readonly Action<int> onPortApply;
+    private readonly TableLayoutPanel root;
     private readonly RoundedPanel statusPill = new() { CornerRadius = 12 };
+    private readonly TableLayoutPanel pillLayout;
     private readonly PictureBox statusDot = new();
     private readonly Label statusLabel = new();
     private readonly Label uacLabel = new();
@@ -44,8 +48,13 @@ internal sealed class SettingsForm : Form
         // never tears down the shared tray brand icon.
         Icon = (Icon)TrayIcons.AppIcon.Clone();
 
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        // Logical 96-DPI design; PerMonitorV2 + AutoScaleMode.Dpi scales the
+        // whole layout (padding, margins, bounds, minimum sizes) to the monitor
+        // DPI. Fonts are in points and render at the monitor DPI on their own.
+        // IMPORTANT: AutoScaleDimensions/AutoScaleMode are set at the very end
+        // of the constructor. Setting them earlier performs the DPI scale-up
+        // immediately (before the controls exist), leaving every later
+        // control at 96-DPI pixel sizes while fonts render at 200%.
         Text = "SkeletonKey";
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
@@ -55,22 +64,24 @@ internal sealed class SettingsForm : Form
         BackColor = Bg;
         ForeColor = TextPrimary;
         Font = new Font("Segoe UI", 9f);
-        Padding = new Padding(24, 22, 24, 18);
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        MinimumSize = new Size(420, 0);
+        Padding = new Padding(0);
+        AutoSize = false;
 
-        var root = new TableLayoutPanel
+        root = new TableLayoutPanel
         {
             ColumnCount = 1,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Top,
+            RowCount = 8,
+            AutoSize = false,
+            Dock = DockStyle.Fill,
             BackColor = Bg,
-            Padding = new Padding(0)
+            Padding = new Padding(24, 22, 24, 18),
+            Margin = new Padding(0)
         };
-        root.MinimumSize = new Size(372, 0);
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        for (var i = 0; i < 8; i++)
+        {
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
 
         var brandLabel = new Label
         {
@@ -91,13 +102,14 @@ internal sealed class SettingsForm : Form
             AutoSize = true,
             Anchor = AnchorStyles.None,
             TextAlign = ContentAlignment.MiddleCenter,
-            Margin = new Padding(0, 0, 0, 8)
+            Margin = new Padding(0, 0, 0, 10)
         };
 
         statusDot.Size = new Size(10, 10);
         statusDot.SizeMode = PictureBoxSizeMode.StretchImage;
         statusDot.Image = TrayIcons.CreateDotBitmap(StatusOrange, 32);
-        statusDot.Margin = new Padding(0, 2, 6, 0);
+        statusDot.Margin = new Padding(0, 0, 7, 0);
+        statusDot.Anchor = AnchorStyles.None;
         statusDot.BackColor = Color.Transparent;
 
         statusLabel.AutoSize = true;
@@ -105,46 +117,58 @@ internal sealed class SettingsForm : Form
         statusLabel.ForeColor = StatusOrange;
         statusLabel.Text = "Starting…";
         statusLabel.Margin = new Padding(0);
+        statusLabel.Anchor = AnchorStyles.Left;
         statusLabel.BackColor = Color.Transparent;
 
-        var pillInner = new FlowLayoutPanel
+        // AutoSize table (not a nested FlowLayoutPanel) keeps the pill tight
+        // around the dot + label and lets it grow when the status text changes.
+        pillLayout = new TableLayoutPanel
         {
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            ColumnCount = 2,
+            RowCount = 1,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.Transparent,
             Margin = new Padding(0),
             Padding = new Padding(14, 6, 14, 6)
         };
-        pillInner.Controls.Add(statusDot);
-        pillInner.Controls.Add(statusLabel);
+        pillLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pillLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pillLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pillLayout.Controls.Add(statusDot, 0, 0);
+        pillLayout.Controls.Add(statusLabel, 1, 0);
 
         statusPill.AutoSize = true;
         statusPill.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         statusPill.BackColor = BlendTint(StatusOrange);
         statusPill.Margin = new Padding(0, 0, 0, 14);
+        statusPill.Padding = new Padding(0);
         statusPill.Anchor = AnchorStyles.None;
-        statusPill.MinimumSize = new Size(120, 32);
-        statusPill.Controls.Add(pillInner);
+        statusPill.Controls.Add(pillLayout);
 
         var divider = new Panel
         {
             Height = 1,
             Dock = DockStyle.Fill,
             BackColor = DividerColor,
-            Margin = new Padding(0, 0, 0, 14)
+            Margin = new Padding(0, 0, 0, 14),
+            MinimumSize = new Size(0, 1)
         };
 
-        var portCard = new Panel
+        var portCard = new TableLayoutPanel
         {
-            BackColor = CardBg,
+            ColumnCount = 1,
+            RowCount = 2,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Fill,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            BackColor = CardBg,
             Padding = new Padding(16, 14, 16, 16),
             Margin = new Padding(0, 0, 0, 10)
         };
+        portCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        portCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        portCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var portCaption = new Label
         {
@@ -159,6 +183,7 @@ internal sealed class SettingsForm : Form
         };
 
         portBox.Dock = DockStyle.Fill;
+        portBox.AutoSize = false;
         portBox.Font = new Font("Segoe UI", 10f);
         portBox.BackColor = FieldBg;
         portBox.ForeColor = TextPrimary;
@@ -166,9 +191,13 @@ internal sealed class SettingsForm : Form
         portBox.Margin = new Padding(0, 0, 8, 0);
         portBox.Multiline = false;
         portBox.TextAlign = HorizontalAlignment.Left;
-        portBox.MinimumSize = new Size(0, 32);
+        portBox.MinimumSize = new Size(0, 34);
+        portBox.Size = new Size(220, 34);
         portBox.TextChanged += OnPortTextChanged;
 
+        portActionButton.AutoSize = false;
+        portActionButton.Size = new Size(96, 34);
+        portActionButton.MinimumSize = new Size(96, 34);
         portActionButton.Dock = DockStyle.Fill;
         portActionButton.Margin = new Padding(0);
         portActionButton.Cursor = Cursors.Hand;
@@ -180,39 +209,27 @@ internal sealed class SettingsForm : Form
         {
             ColumnCount = 2,
             RowCount = 1,
-            Dock = DockStyle.Fill,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-        portRow.AutoSize = true;
-        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
-        portRow.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
-        portRow.Controls.Add(portBox, 0, 0);
-        portRow.Controls.Add(portActionButton, 1, 0);
-
-        var cardInner = new TableLayoutPanel
-        {
-            ColumnCount = 1,
-            RowCount = 2,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
             BackColor = Color.Transparent,
-            Margin = new Padding(0)
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
-        cardInner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        cardInner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        cardInner.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
-        cardInner.Controls.Add(portCaption, 0, 0);
-        cardInner.Controls.Add(portRow, 0, 1);
-        portCard.Controls.Add(cardInner);
+        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        portRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        portRow.Controls.Add(portBox, 0, 0);
+        portRow.Controls.Add(portActionButton, 1, 0);
+
+        portCard.Controls.Add(portCaption, 0, 0);
+        portCard.Controls.Add(portRow, 0, 1);
 
         var hintLabel = new Label
         {
             Text = "Changing the port restarts the listener.",
             AutoSize = true,
-            Dock = DockStyle.Fill,
+            Anchor = AnchorStyles.Left,
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = TextMuted,
             Margin = new Padding(0, 0, 0, 8)
@@ -220,64 +237,48 @@ internal sealed class SettingsForm : Form
 
         uacLabel.Text = "UAC / Admin: Standard mode";
         uacLabel.AutoSize = true;
-        uacLabel.Dock = DockStyle.Fill;
+        uacLabel.Anchor = AnchorStyles.Left;
         uacLabel.Font = new Font("Segoe UI", 8.5f);
         uacLabel.ForeColor = TextMuted;
         uacLabel.Margin = new Padding(0, 0, 0, 12);
 
         StyleQuietButton(quitButton, "Quit");
         quitButton.Click += (_, _) => Application.Exit();
-        quitButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        quitButton.Anchor = AnchorStyles.Right;
 
-        var quitRow = new Panel
-        {
-            AutoSize = false,
-            Height = 32,
-            Dock = DockStyle.Fill,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-        quitRow.Controls.Add(quitButton);
-        quitRow.Resize += (_, _) =>
-        {
-            quitButton.Top = 0;
-            quitButton.Left = Math.Max(0, quitRow.ClientSize.Width - quitButton.Width);
-        };
-
-        void AddRow(Control control, SizeType type, float height)
-        {
-            root.RowStyles.Add(new RowStyle(type, height));
-            root.Controls.Add(control, 0, root.RowCount);
-            root.RowCount++;
-        }
-
-        AddRow(brandLabel, SizeType.AutoSize, 0);
-        AddRow(versionLabel, SizeType.AutoSize, 0);
-        AddRow(statusPill, SizeType.AutoSize, 0);
-        AddRow(divider, SizeType.Absolute, 15);
-        AddRow(portCard, SizeType.AutoSize, 0);
-        AddRow(hintLabel, SizeType.AutoSize, 0);
-        AddRow(uacLabel, SizeType.AutoSize, 0);
-        AddRow(quitRow, SizeType.Absolute, 32);
+        root.Controls.Add(brandLabel, 0, 0);
+        root.Controls.Add(versionLabel, 0, 1);
+        root.Controls.Add(statusPill, 0, 2);
+        root.Controls.Add(divider, 0, 3);
+        root.Controls.Add(portCard, 0, 4);
+        root.Controls.Add(hintLabel, 0, 5);
+        root.Controls.Add(uacLabel, 0, 6);
+        root.Controls.Add(quitButton, 0, 7);
 
         Controls.Add(root);
+
+        // Fixed logical width; height follows the measured content below.
+        ClientSize = new Size(LogicalClientWidth, 100);
+
+        // Scale only now that the full control tree exists (see note above).
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        FitHeightToContent();
 
         MouseDown += (_, _) => ClearPortFocus();
         root.MouseDown += (_, _) => ClearPortFocus();
         AttachClearFocus(brandLabel);
         AttachClearFocus(versionLabel);
         AttachClearFocus(statusPill);
-        AttachClearFocus(pillInner);
+        AttachClearFocus(pillLayout);
         AttachClearFocus(statusLabel);
         AttachClearFocus(statusDot);
         AttachClearFocus(divider);
         AttachClearFocus(portCard);
         AttachClearFocus(portCaption);
-        AttachClearFocus(cardInner);
         AttachClearFocus(portRow);
         AttachClearFocus(hintLabel);
         AttachClearFocus(uacLabel);
-        AttachClearFocus(quitRow);
 
         SetPortEditing(false);
 
@@ -304,6 +305,28 @@ internal sealed class SettingsForm : Form
         Activate();
         BringToFront();
         ClearPortFocus();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        var width = (int)Math.Round(LogicalClientWidth * e.DeviceDpiNew / 96f);
+        if (ClientSize.Width != width)
+        {
+            ClientSize = new Size(width, ClientSize.Height);
+        }
+        FitHeightToContent();
+    }
+
+    private void FitHeightToContent()
+    {
+        root.PerformLayout();
+        var width = ClientSize.Width;
+        var preferred = root.GetPreferredSize(new Size(width, 0));
+        if (ClientSize.Height != preferred.Height)
+        {
+            ClientSize = new Size(width, preferred.Height);
+        }
     }
 
     private void OnVisibleChanged(object? sender, EventArgs e)
@@ -433,6 +456,8 @@ internal sealed class SettingsForm : Form
 
         statusPill.BackColor = BlendTint(color);
         statusPill.Invalidate();
+        statusLabel.Parent?.PerformLayout();
+        statusPill.PerformLayout();
         statusPill.Parent?.PerformLayout();
     }
 
@@ -457,6 +482,7 @@ internal sealed class SettingsForm : Form
     {
         button.Text = text;
         button.AutoSize = true;
+        button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         button.FlatStyle = FlatStyle.Flat;
         button.FlatAppearance.BorderSize = 1;
         button.FlatAppearance.BorderColor = DividerColor;
@@ -494,11 +520,27 @@ internal sealed class SettingsForm : Form
 
     private sealed class RoundedPanel : Panel
     {
-        public int CornerRadius { get; set; } = 12;
-
         public RoundedPanel()
         {
             DoubleBuffered = true;
+        }
+
+        public int CornerRadius { get; set; } = 12;
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            if (Controls.Count == 0)
+            {
+                return base.GetPreferredSize(proposedSize);
+            }
+
+            var child = Controls[0];
+            var childSize = child.AutoSize
+                ? child.GetPreferredSize(Size.Empty)
+                : child.Size;
+            return new Size(
+                childSize.Width + Padding.Horizontal,
+                childSize.Height + Padding.Vertical);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -506,8 +548,9 @@ internal sealed class SettingsForm : Form
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var brush = new SolidBrush(Parent?.BackColor ?? Bg);
             e.Graphics.FillRectangle(brush, ClientRectangle);
+            var radius = (int)Math.Round(CornerRadius * DeviceDpi / 96f);
             using var fill = new SolidBrush(BackColor);
-            using var path = RoundedRect(ClientRectangle, CornerRadius);
+            using var path = RoundedRect(ClientRectangle, radius);
             e.Graphics.FillPath(fill, path);
         }
     }
