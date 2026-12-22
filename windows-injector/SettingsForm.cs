@@ -44,7 +44,8 @@ internal sealed class SettingsForm : Form
         // never tears down the shared tray brand icon.
         Icon = (Icon)TrayIcons.AppIcon.Clone();
 
-        AutoScaleMode = AutoScaleMode.None;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "SkeletonKey";
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
@@ -54,17 +55,21 @@ internal sealed class SettingsForm : Form
         BackColor = Bg;
         ForeColor = TextPrimary;
         Font = new Font("Segoe UI", 9f);
-        Padding = new Padding(28, 28, 28, 24);
-        ClientSize = new Size(480, 580);
-        MinimumSize = new Size(480, 580);
+        Padding = new Padding(24, 22, 24, 18);
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        MinimumSize = new Size(420, 0);
 
         var root = new TableLayoutPanel
         {
             ColumnCount = 1,
-            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
             BackColor = Bg,
             Padding = new Padding(0)
         };
+        root.MinimumSize = new Size(372, 0);
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
         var brandLabel = new Label
@@ -86,7 +91,7 @@ internal sealed class SettingsForm : Form
             AutoSize = true,
             Anchor = AnchorStyles.None,
             TextAlign = ContentAlignment.MiddleCenter,
-            Margin = new Padding(0, 0, 0, 12)
+            Margin = new Padding(0, 0, 0, 8)
         };
 
         statusDot.Size = new Size(10, 10);
@@ -110,8 +115,7 @@ internal sealed class SettingsForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.Transparent,
             Margin = new Padding(0),
-            Padding = new Padding(12, 6, 12, 6),
-            Anchor = AnchorStyles.None
+            Padding = new Padding(14, 6, 14, 6)
         };
         pillInner.Controls.Add(statusDot);
         pillInner.Controls.Add(statusLabel);
@@ -119,37 +123,27 @@ internal sealed class SettingsForm : Form
         statusPill.AutoSize = true;
         statusPill.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         statusPill.BackColor = BlendTint(StatusOrange);
-        statusPill.Margin = new Padding(0);
+        statusPill.Margin = new Padding(0, 0, 0, 14);
         statusPill.Anchor = AnchorStyles.None;
+        statusPill.MinimumSize = new Size(120, 32);
         statusPill.Controls.Add(pillInner);
-
-        var pillHost = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Anchor = AnchorStyles.None,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0, 0, 0, 16)
-        };
-        pillHost.Controls.Add(statusPill);
 
         var divider = new Panel
         {
             Height = 1,
             Dock = DockStyle.Fill,
             BackColor = DividerColor,
-            Margin = new Padding(0, 0, 0, 16)
+            Margin = new Padding(0, 0, 0, 14)
         };
 
         var portCard = new Panel
         {
             BackColor = CardBg,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
-            Margin = new Padding(0, 0, 0, 8)
+            Padding = new Padding(16, 14, 16, 16),
+            Margin = new Padding(0, 0, 0, 10)
         };
 
         var portCaption = new Label
@@ -165,13 +159,14 @@ internal sealed class SettingsForm : Form
         };
 
         portBox.Dock = DockStyle.Fill;
-        portBox.Font = new Font("Segoe UI", 11f);
+        portBox.Font = new Font("Segoe UI", 10f);
         portBox.BackColor = FieldBg;
         portBox.ForeColor = TextPrimary;
         portBox.BorderStyle = BorderStyle.FixedSingle;
         portBox.Margin = new Padding(0, 0, 8, 0);
         portBox.Multiline = false;
         portBox.TextAlign = HorizontalAlignment.Left;
+        portBox.MinimumSize = new Size(0, 32);
         portBox.TextChanged += OnPortTextChanged;
 
         portActionButton.Dock = DockStyle.Fill;
@@ -189,9 +184,10 @@ internal sealed class SettingsForm : Form
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
+        portRow.AutoSize = true;
         portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100F));
-        portRow.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+        portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
+        portRow.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
         portRow.Controls.Add(portBox, 0, 0);
         portRow.Controls.Add(portActionButton, 1, 0);
 
@@ -199,13 +195,15 @@ internal sealed class SettingsForm : Form
         {
             ColumnCount = 1,
             RowCount = 2,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         cardInner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         cardInner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        cardInner.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+        cardInner.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
         cardInner.Controls.Add(portCaption, 0, 0);
         cardInner.Controls.Add(portRow, 0, 1);
         portCard.Controls.Add(cardInner);
@@ -225,7 +223,7 @@ internal sealed class SettingsForm : Form
         uacLabel.Dock = DockStyle.Fill;
         uacLabel.Font = new Font("Segoe UI", 8.5f);
         uacLabel.ForeColor = TextMuted;
-        uacLabel.Margin = new Padding(0, 0, 0, 16);
+        uacLabel.Margin = new Padding(0, 0, 0, 12);
 
         StyleQuietButton(quitButton, "Quit");
         quitButton.Click += (_, _) => Application.Exit();
@@ -233,8 +231,9 @@ internal sealed class SettingsForm : Form
 
         var quitRow = new Panel
         {
-            Dock = DockStyle.Fill,
+            AutoSize = false,
             Height = 32,
+            Dock = DockStyle.Fill,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
@@ -254,12 +253,12 @@ internal sealed class SettingsForm : Form
 
         AddRow(brandLabel, SizeType.AutoSize, 0);
         AddRow(versionLabel, SizeType.AutoSize, 0);
-        AddRow(pillHost, SizeType.AutoSize, 0);
-        AddRow(divider, SizeType.Absolute, 17);
-        AddRow(portCard, SizeType.Absolute, 120);
+        AddRow(statusPill, SizeType.AutoSize, 0);
+        AddRow(divider, SizeType.Absolute, 15);
+        AddRow(portCard, SizeType.AutoSize, 0);
         AddRow(hintLabel, SizeType.AutoSize, 0);
         AddRow(uacLabel, SizeType.AutoSize, 0);
-        AddRow(quitRow, SizeType.Percent, 100F);
+        AddRow(quitRow, SizeType.Absolute, 32);
 
         Controls.Add(root);
 
@@ -271,7 +270,6 @@ internal sealed class SettingsForm : Form
         AttachClearFocus(pillInner);
         AttachClearFocus(statusLabel);
         AttachClearFocus(statusDot);
-        AttachClearFocus(pillHost);
         AttachClearFocus(divider);
         AttachClearFocus(portCard);
         AttachClearFocus(portCaption);
